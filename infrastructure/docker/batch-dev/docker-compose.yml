@@ -1,0 +1,42 @@
+# Environnement de DEVELOPPEMENT du chemin batch (Membre 1 - Samia).
+# Il ne remplace pas l'infrastructure commune de Hajar : il sert a developper
+# et tester les scripts Spark (Bronze, Silver, Gold) sur le poste de Samia.
+#
+# Lancement (depuis la racine du depot) :
+#   docker compose -f infrastructure/docker/batch-dev/docker-compose.yml --env-file infrastructure/docker/batch-dev/.env up -d --build
+name: flightdelay-batch-dev
+
+services:
+  minio:
+    # L'image officielle minio/minio n'est plus publiee (voir docs/architecture/batch_stack_versions.md, section 3)
+    image: cgr.dev/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    user: "0:0"   # dev uniquement : evite les problemes de droits sur le volume
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?definir MINIO_ROOT_USER dans .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?definir MINIO_ROOT_PASSWORD dans .env}
+    ports:
+      - "9000:9000"   # API S3 (utilisee par Spark)
+      - "9001:9001"   # console web
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+  spark-batch:
+    build: .
+    image: flightdelay/spark-batch:3.5.8-delta3.3.2
+    depends_on:
+      - minio
+    environment:
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-4g}
+    volumes:
+      - ../../..:/workspace            # le depot entier : le code modifie sous Windows est visible tout de suite
+    ports:
+      - "4040:4040"   # interface web Spark (pendant qu'un job tourne)
+    mem_limit: 6g
+
+volumes:
+  minio-data:
