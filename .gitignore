@@ -1,28 +1,30 @@
-@'
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
 
 # Secrets
 .env
 .env.*
 !.env.example
 
-# Data
+# Data (jamais de donnees volumineuses dans Git : elles vivent dans MinIO)
 data/raw/*
 data/interim/*
 data/processed/*
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep
+*.zip
+*.parquet
 
-# Spark
+# Spark / Delta
 spark-warehouse/
 metastore_db/
-derby.log/
+derby.log
 checkpoints/
 
 # MLflow
@@ -42,4 +44,3 @@ models/
 # OS
 .DS_Store
 Thumbs.db
-'@ | Set-Content .gitignore
