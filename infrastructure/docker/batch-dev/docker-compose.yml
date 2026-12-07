@@ -32,6 +32,7 @@ services:
       S3_ACCESS_KEY: ${MINIO_ROOT_USER}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-4g}
+      PSEUDO_KEY: ${PSEUDO_KEY:?definir PSEUDO_KEY dans .env}
     volumes:
       - ../../..:/workspace            # le depot entier : le code modifie sous Windows est visible tout de suite
     ports:

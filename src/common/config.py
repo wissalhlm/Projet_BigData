@@ -13,6 +13,9 @@ S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://minio:9000")
 S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "")
 
+# --- Pseudonymisation (fiche, section 5) : cle secrete, jamais dans Git ---
+PSEUDO_KEY = os.getenv("PSEUDO_KEY", "")
+
 # --- Buckets ---
 # landing : fichiers sources ORIGINAUX, jamais modifies (zips BTS)
 # lake    : tables Delta des couches bronze / silver / gold

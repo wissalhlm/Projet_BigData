@@ -1,4 +1,4 @@
-# Schema Silver des vols - version 0.1.0-proposition-M1
+# Schema Silver des vols - version 0.2.0-proposition-M1
 
 Proposition du Membre 1 (Samia), a completer/valider par Hajar et Wissal.
 Source : `src/common/flight_schema.py`.
@@ -15,7 +15,7 @@ Source : `src/common/flight_schema.py`.
 | `carrier_code` | `Reporting_Airline` | string | oui | oui | Code de la compagnie (ex. AA, DL, 9E) |
 | `carrier_dot_id` | `DOT_ID_Reporting_Airline` | int | oui | oui | Identifiant DOT de la compagnie |
 | `flight_number` | `Flight_Number_Reporting_Airline` | int | oui | oui | Numero de vol |
-| `tail_number_hash` | `Tail_Number` | string | non | oui | Immatriculation pseudonymisee (HMAC-SHA-256) - fiche section 5 ; vide pour 0,97 % des vols |
+| `tail_number_hash` | `Tail_Number` | string | non | oui | Immatriculation pseudonymisee (SHA-256 avec cle secrete PSEUDO_KEY) - fiche section 5 ; vide pour 0,97 % des vols |
 | `origin` | `Origin` | string | oui | oui | Code IATA de l'aeroport de depart |
 | `origin_airport_id` | `OriginAirportID` | int | oui | oui | Identifiant BTS de l'aeroport de depart |
 | `origin_city` | `OriginCityName` | string | oui | oui | Ville de depart (ex. 'New York, NY') |
@@ -28,7 +28,7 @@ Source : `src/common/flight_schema.py`.
 | `crs_arr_time` | `CRSArrTime` | string | oui | oui | Arrivee prevue hhmm, heure locale |
 | `dep_time_block` | `DepTimeBlk` | string | oui | oui | Tranche horaire de depart prevue (ex. 0800-0859) |
 | `arr_time_block` | `ArrTimeBlk` | string | oui | oui | Tranche horaire d'arrivee prevue |
-| `crs_elapsed_time_min` | `CRSElapsedTime` | double | oui | oui | Duree prevue (minutes) |
+| `crs_elapsed_time_min` | `CRSElapsedTime` | double | non | oui | Duree prevue (minutes) ; vide pour quelques vols annules (14 cas sur 6 ans) |
 | `distance_miles` | `Distance` | double | oui | oui | Distance (miles) |
 | `distance_group` | `DistanceGroup` | int | oui | oui | Groupe de distance BTS (tranches de 250 miles) |
 | `dep_time` | `DepTime` | string | non | **non** | Depart reel hhmm (vide si annule avant depart) |
@@ -70,7 +70,8 @@ Exemple : `2024-01-08|9E|4801|LGA|OMA|0856`
 
 | Id | Gravite | Regle | Raison |
 |---|---|---|---|
-| R01 | reject | not_null (flight_id, flight_date, year, quarter, month, day_of_month, day_of_week, carrier_code, carrier_dot_id, flight_number, origin, origin_airport_id, origin_city, origin_state, dest, dest_airport_id, dest_city, dest_state, crs_dep_time, crs_arr_time, dep_time_block, arr_time_block, crs_elapsed_time_min, distance_miles, distance_group, cancelled, diverted, _source, _source_file, _ingestion_ts, _silver_ts) | champ obligatoire vide |
+| R00 | reject | castable (*) | valeur non convertible dans le type Silver (ex. '1.50' pour un indicateur, date illisible) |
+| R01 | reject | not_null (flight_id, flight_date, year, quarter, month, day_of_month, day_of_week, carrier_code, carrier_dot_id, flight_number, origin, origin_airport_id, origin_city, origin_state, dest, dest_airport_id, dest_city, dest_state, crs_dep_time, crs_arr_time, dep_time_block, arr_time_block, distance_miles, distance_group, cancelled, diverted, _source, _source_file, _ingestion_ts, _silver_ts) | champ obligatoire vide |
 | R02 | reject | unique (flight_id) | doublon du vol (on garde une seule ligne) |
 | R03 | reject | between (flight_date) | date hors periode du projet |
 | R04 | reject | consistent_date (flight_date, year, month, day_of_month) | Year/Month/DayofMonth differents de FlightDate |
@@ -84,7 +85,7 @@ Exemple : `2024-01-08|9E|4801|LGA|OMA|0856`
 | R12 | warn | arr_delay_explained (-) | arr_delay vide sur un vol ni annule ni deroute (0 cas en jan. 2024) |
 | R13 | warn | target_consistent (-) | arr_del15 different de (arr_delay_min >= 15) (0 cas en jan. 2024) |
 | R14 | warn | between (distance_miles) | distance hors plage plausible |
-| R15 | warn | between (arr_delay_min) | retard a l'arrivee hors plage plausible |
+| R15 | warn | between (arr_delay_min) | retard hors plage habituelle ; des retards reels de plusieurs jours existent (4405 min = 3 j + 85 min) |
 
 Cible ML proposee : `arr_del15`.
 Colonnes connues APRES le depart (a exclure des features) : 22.

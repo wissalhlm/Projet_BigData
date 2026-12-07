@@ -54,7 +54,7 @@ entraînement 2022–2024 = 20 656 085 vols, test 2025 = 7 001 619 vols ; 2020�
 | 605 vols annulés ont une heure de départ réelle | Annulés après départ de la porte ; conserver |
 | Causes de retard renseignées ⇔ `ArrDel15 = 1` ; somme des causes = `ArrDelay` | Vides normaux ; colonnes **connues après le vol** |
 | `ArrDel15` = (`ArrDelay` ≥ 15) sur 100 % des lignes | Cible ML fiable |
-| Heures `hhmm` sur 4 caractères ; `2400` présent sur les heures réelles uniquement | Lire en texte ; `2400` = 00:00 le lendemain |
+| Heures `hhmm` sur 4 caractères ; `2400` (minuit, fin de journée) présent sur les heures réelles, et aussi sur 38 heures prévues sur 6 ans (corrigé en 5.2 : en janvier 2024 seules les heures réelles en contenaient) | Lire en texte ; `2400` est valide ; = 00:00 le lendemain |
 | Arrivée parfois « avant » le départ (vols de nuit) | Ajouter un jour lors de la construction des dates-heures |
 | Retards extrêmes réels (ArrDelay max 3 136 min, TaxiIn max 444 min) | Ne pas supprimer ; bornes larges dans Great Expectations |
 | Taux de retard ≥ 15 min : 24,06 % ; moyenne +10,4 min, médiane −5 min | Dashboards : privilégier taux et médiane |
@@ -72,3 +72,15 @@ entraînement 2022–2024 = 20 656 085 vols, test 2025 = 7 001 619 vols ; 2020�
 1. Noms canoniques et types (schéma commun, M1 + M2 + M3).
 2. Définition finale de `flight_id`.
 3. Traitement des vols annulés et déroutés dans la table ML (exclus de l'entraînement ou non).
+
+## 8. Contrôle qualité sur les 6 ans (étape 5.2)
+
+Module de nettoyage appliqué aux 38 341 455 lignes du Bronze (sans écriture), après correction des règles :
+
+| Cas | Lignes | Traitement |
+|---|---|---|
+| Heures prévues `2400` (CRSDepTime 2, CRSArrTime 36) | 38 | Valides → Silver |
+| Vols annulés sans durée prévue (`CRSElapsedTime` vide) | 14 | Valides → Silver (champ facultatif) |
+| Vol sans numéro (F9 MIA→ATL, 2024-08-25) : `flight_id` incalculable | 1 | Quarantaine |
+| `ArrDelay` vide sur un vol ni annulé ni dérouté (trou BTS) | 5 | Silver + avertissement R12 ; cible `arr_del15` vide |
+| Retards de plusieurs jours (4 405 et 4 336 min = 3 jours + 85 / 16 min) | 2 | Silver + avertissement R15 (valeurs réelles) |

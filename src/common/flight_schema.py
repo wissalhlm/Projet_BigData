@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
-SCHEMA_VERSION = "0.1.0-proposition-M1"
+SCHEMA_VERSION = "0.2.0-proposition-M1"
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,7 @@ class FieldSpec:
 #    Les minutes BTS sont publiees sous forme "12.00" : type double (aucune perte).
 #    Les indicateurs "0.00"/"1.00" deviennent des entiers 0/1.
 #    Les heures hhmm restent du TEXTE sur 4 caracteres ("0856", "2400") : voir notebook 1.4.
+#    "2400" = minuit en fin de journee ; present dans les heures reelles ET prevues (38 cas sur 6 ans).
 # --------------------------------------------------------------------------------------
 SILVER_FIELDS: list[FieldSpec] = [
     # --- identifiant ---
@@ -57,7 +58,7 @@ SILVER_FIELDS: list[FieldSpec] = [
     FieldSpec("carrier_dot_id", "DOT_ID_Reporting_Airline", "int", True, True, "Identifiant DOT de la compagnie"),
     FieldSpec("flight_number", "Flight_Number_Reporting_Airline", "int", True, True, "Numero de vol"),
     FieldSpec("tail_number_hash", "Tail_Number", "string", False, True,
-              "Immatriculation pseudonymisee (HMAC-SHA-256) - fiche section 5 ; vide pour 0,97 % des vols"),
+              "Immatriculation pseudonymisee (SHA-256 avec cle secrete PSEUDO_KEY) - fiche section 5 ; vide pour 0,97 % des vols"),
     # --- aeroports ---
     FieldSpec("origin", "Origin", "string", True, True, "Code IATA de l'aeroport de depart"),
     FieldSpec("origin_airport_id", "OriginAirportID", "int", True, True, "Identifiant BTS de l'aeroport de depart"),
@@ -72,7 +73,8 @@ SILVER_FIELDS: list[FieldSpec] = [
     FieldSpec("crs_arr_time", "CRSArrTime", "string", True, True, "Arrivee prevue hhmm, heure locale"),
     FieldSpec("dep_time_block", "DepTimeBlk", "string", True, True, "Tranche horaire de depart prevue (ex. 0800-0859)"),
     FieldSpec("arr_time_block", "ArrTimeBlk", "string", True, True, "Tranche horaire d'arrivee prevue"),
-    FieldSpec("crs_elapsed_time_min", "CRSElapsedTime", "double", True, True, "Duree prevue (minutes)"),
+    FieldSpec("crs_elapsed_time_min", "CRSElapsedTime", "double", False, True,
+              "Duree prevue (minutes) ; vide pour quelques vols annules (14 cas sur 6 ans)"),
     FieldSpec("distance_miles", "Distance", "double", True, True, "Distance (miles)"),
     FieldSpec("distance_group", "DistanceGroup", "int", True, True, "Groupe de distance BTS (tranches de 250 miles)"),
     # --- realise au depart (connu APRES le depart) ---
@@ -173,10 +175,12 @@ def silver_struct():
 #    severity = "warn"   : la ligne reste en Silver, l'anomalie est comptee dans le rapport
 #    Les bornes "warn" sont volontairement larges : les retards extremes sont reels (etape 1.4).
 # --------------------------------------------------------------------------------------
-HHMM_REGEX = r"^(([01][0-9]|2[0-3])[0-5][0-9]|2400)$"
-CRS_HHMM_REGEX = r"^([01][0-9]|2[0-3])[0-5][0-9]$"     # heures prevues : jamais 2400 (etape 1.4)
+HHMM_REGEX = r"^(([01][0-9]|2[0-3])[0-5][0-9]|2400)$"   # 0000-2359 + 2400 (minuit, fin de journee)
+CRS_HHMM_REGEX = HHMM_REGEX   # v0.2 : 2400 existe aussi dans les heures prevues (test 6 ans)
 
 VALIDATION_RULES: list[dict] = [
+    {"id": "R00", "severity": "reject", "rule": "castable", "columns": ["*"],
+     "why": "valeur non convertible dans le type Silver (ex. '1.50' pour un indicateur, date illisible)"},
     {"id": "R01", "severity": "reject", "rule": "not_null", "columns": REQUIRED_FIELDS,
      "why": "champ obligatoire vide"},
     {"id": "R02", "severity": "reject", "rule": "unique", "columns": ["flight_id"],
@@ -206,7 +210,7 @@ VALIDATION_RULES: list[dict] = [
     {"id": "R14", "severity": "warn", "rule": "between", "column": "distance_miles", "min": 1, "max": 6000,
      "why": "distance hors plage plausible"},
     {"id": "R15", "severity": "warn", "rule": "between", "column": "arr_delay_min", "min": -180, "max": 4000,
-     "why": "retard a l'arrivee hors plage plausible"},
+     "why": "retard hors plage habituelle ; des retards reels de plusieurs jours existent (4405 min = 3 j + 85 min)"},
 ]
 
 
