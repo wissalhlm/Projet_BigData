@@ -53,6 +53,10 @@ RUN set -eux; \
     sha="$(curl -fsSL --retry 5 --retry-all-errors "$M/$f.sha1" | cut -d' ' -f1 | tr -d '\r\n')"; \
     echo "$sha  $f" | sha1sum -c -
 
+# Outils de test (etape 8) : couche separee, les couches precedentes restent en cache
+COPY requirements-dev.txt /tmp/requirements-dev.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt
+
 WORKDIR /workspace
 ENV PYTHONPATH=/workspace
 CMD ["sleep", "infinity"]
