@@ -39,6 +39,10 @@ RUN set -eux; \
     dl "com/amazonaws/aws-java-sdk-bundle/${AWS_SDK_VERSION}/aws-java-sdk-bundle-${AWS_SDK_VERSION}.jar"; \
     ls -1 | grep -E "delta|hadoop-aws|aws-java-sdk"
 
+# Great Expectations (etape 5.4), couche separee : les couches precedentes restent en cache
+COPY requirements-quality.txt /tmp/requirements-quality.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-quality.txt
+
 WORKDIR /workspace
 ENV PYTHONPATH=/workspace
 CMD ["sleep", "infinity"]
