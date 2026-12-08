@@ -14,7 +14,7 @@ from pyspark.sql import SparkSession
 from src.common import config
 
 
-def get_spark(app_name: str = "flightdelay-batch") -> SparkSession:
+def get_spark(app_name: str = "flightdelay-batch", extra_conf: dict | None = None) -> SparkSession:
     if not config.S3_ACCESS_KEY or not config.S3_SECRET_KEY:
         raise RuntimeError(
             "S3_ACCESS_KEY / S3_SECRET_KEY absents : lancer le script dans le conteneur spark-batch "
@@ -41,7 +41,12 @@ def get_spark(app_name: str = "flightdelay-batch") -> SparkSession:
         .config("spark.sql.shuffle.partitions", os.getenv("SPARK_SHUFFLE_PARTITIONS", "16"))
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.ui.showConsoleProgress", "true")
+        # Nettoyage des fichiers temporaires de Spark (shuffle) toutes les minutes au lieu de 30 :
+        # evite qu'un long traitement remplisse le disque (incident Silver, decembre 2026)
+        .config("spark.cleaner.periodicGC.interval", "1min")
     )
+    for key, value in (extra_conf or {}).items():
+        builder = builder.config(key, value)
     spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel(os.getenv("SPARK_LOG_LEVEL", "WARN"))
     return spark
