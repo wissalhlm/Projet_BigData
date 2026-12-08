@@ -96,3 +96,51 @@ qu'elles sont connues avant ou après le départ.
 | Règles reject / warn (R00–R15) | `flight_schema.py` | M2 (streaming) |
 | Versions Spark / Delta / Java / Python | `batch_stack_versions.md` | M2 + M3 |
 | Image MinIO de l'environnement commun | Chainguard (dev M1) | M2 |
+
+---
+
+# Mise à jour — étapes 6 à 8 (Gold, restitution, tests)
+
+## 6. Ce qui est prêt en plus
+
+| Élément | Emplacement |
+|---|---|
+| Cube Gold (Spark SQL, 5 tables) | `s3a://flightdelay-lake/gold/*` — détails dans `docs/data/catalog.md` |
+| Export PostgreSQL | base `flightdelay`, tables `public.gold_*` (`src/batch/gold/export_gold_postgres.py`) |
+| Dashboard Superset « Performance des vols » | `dashboards/superset/performance_des_vols.zip` |
+| Enchaînement du pipeline | `src/batch/run_batch.py` |
+| Tests | `tests/unit` (43), `tests/integration` (14, bout en bout) |
+| Catalogue des données | `docs/data/catalog.md` |
+
+## 7. Pour Hajar (M2) — à reprendre dans l'environnement commun
+
+⚠️ Écart temporaire à la fiche, accepté : faute d'environnement commun, PostgreSQL et Superset ont été ajoutés à
+l'environnement de **développement** du Membre 1 (`infrastructure/docker/batch-dev/`). À intégrer dans le Docker
+Compose commun :
+
+| Service | Réglages utilisés |
+|---|---|
+| PostgreSQL | image `postgres:16.6` ; base `flightdelay` (tables Gold) + base `superset` (configuration Superset, créée par `postgres-init/01-create-superset-db.sql`) ; volume persistant |
+| Superset | image construite depuis `apache/superset:6.1.0` + pilote `psycopg2-binary` (`superset/Dockerfile` : l'image 6.1.0 standard n'a pas de pilote) ; `superset/superset_config.py` ; variables `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_USER`, `SUPERSET_ADMIN_PASSWORD` |
+| Spark | pilote JDBC `postgresql-42.7.9.jar` intégré à l'image (le téléchargement au démarrage échouait dans le conteneur) ; variables `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, `PG_PASSWORD` |
+
+**Réimporter le dashboard** : Superset → *Dashboards* → icône *Import* → `performance_des_vols.zip` → saisir le mot
+de passe PostgreSQL. La connexion s'appelle `FlightDelay Gold` (hôte `postgres`, port interne `5432`).
+
+Pour la réconciliation (fiche, point 6) : les tables Gold du cube sont **recalculées entièrement** à partir de
+Silver batch ; les lignes provisoires du streaming doivent vivre dans des tables séparées, remplacées par MERGE sur
+`flight_id`, sans modifier les tables du cube.
+
+## 8. Pour Wissal (M3) — orchestration Airflow
+
+Le DAG peut appeler **une seule commande** par période à traiter :
+
+```bash
+python -m src.batch.run_batch --years 2026 --months 1     # stage -> bronze -> silver -> quality -> gold -> export
+```
+
+- Code retour ≠ 0 si une étape échoue (le pipeline s'arrête à cette étape).
+- `--steps` permet de ne lancer qu'une partie (ex. `--steps gold export`).
+- Le téléchargement BTS (`scripts/bts/download_bts.ps1`) et le dépôt landing (`upload_bts_landing.py`) restent à
+  placer en amont du DAG.
+- Tests de non-régression à lancer après le pipeline : `python -m pytest -m integration -q`.
