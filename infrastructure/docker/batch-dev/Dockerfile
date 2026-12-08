@@ -43,6 +43,16 @@ RUN set -eux; \
 COPY requirements-quality.txt /tmp/requirements-quality.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-quality.txt
 
+# Pilote JDBC PostgreSQL (etape 7.2) : integre a l'image pour ne rien telecharger au demarrage de Spark
+ARG PG_JDBC_VERSION=42.7.9
+RUN set -eux; \
+    cd "$SPARK_HOME/jars"; \
+    M=https://repo1.maven.org/maven2/org/postgresql/postgresql/${PG_JDBC_VERSION}; \
+    f="postgresql-${PG_JDBC_VERSION}.jar"; \
+    curl -fSL --http1.1 --retry 8 --retry-delay 5 --retry-all-errors -o "$f" "$M/$f"; \
+    sha="$(curl -fsSL --retry 5 --retry-all-errors "$M/$f.sha1" | cut -d' ' -f1 | tr -d '\r\n')"; \
+    echo "$sha  $f" | sha1sum -c -
+
 WORKDIR /workspace
 ENV PYTHONPATH=/workspace
 CMD ["sleep", "infinity"]
