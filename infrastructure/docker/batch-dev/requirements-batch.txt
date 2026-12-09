@@ -1,0 +1,5 @@
+# Dependances Python du conteneur Spark batch (Membre 1)
+# Versions alignees sur docs/architecture/batch_stack_versions.md
+pyspark==3.5.8
+delta-spark==3.3.2
+boto3>=1.34,<2

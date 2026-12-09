@@ -1,0 +1,2 @@
+# Outils de test (etape 8) - couche separee de l image
+pytest>=8,<9

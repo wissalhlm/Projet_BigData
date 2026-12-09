@@ -1,0 +1,96 @@
+# Environnement de DEVELOPPEMENT du chemin batch (Membre 1 - Samia).
+# Il ne remplace pas l'infrastructure commune de Hajar : il sert a developper
+# et tester les scripts Spark (Bronze, Silver, Gold) sur le poste de Samia.
+#
+# Lancement (depuis la racine du depot) :
+#   docker compose -f infrastructure/docker/batch-dev/docker-compose.yml --env-file infrastructure/docker/batch-dev/.env up -d --build
+name: flightdelay-batch-dev
+
+services:
+  minio:
+    # L'image officielle minio/minio n'est plus publiee (voir docs/architecture/batch_stack_versions.md, section 3)
+    image: cgr.dev/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    user: "0:0"   # dev uniquement : evite les problemes de droits sur le volume
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?definir MINIO_ROOT_USER dans .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?definir MINIO_ROOT_PASSWORD dans .env}
+    ports:
+      - "9000:9000"   # API S3 (utilisee par Spark)
+      - "9001:9001"   # console web
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+  spark-batch:
+    build: .
+    image: flightdelay/spark-batch:3.5.8-delta3.3.2
+    depends_on:
+      - minio
+    environment:
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-4g}
+      PSEUDO_KEY: ${PSEUDO_KEY:?definir PSEUDO_KEY dans .env}
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DB: flightdelay
+      PG_USER: ${POSTGRES_USER}
+      PG_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ../../..:/workspace            # le depot entier : le code modifie sous Windows est visible tout de suite
+    ports:
+      - "4040:4040"   # interface web Spark (pendant qu'un job tourne)
+    mem_limit: 6g
+
+  # --- Etape 7 : restitution (fiche, point 8). TEMPORAIRE : a reprendre par Hajar dans l'environnement commun ---
+  postgres:
+    image: postgres:16.6
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?definir POSTGRES_USER dans .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: flightdelay
+    ports:
+      - "5433:5432"   # 5433 cote Windows pour ne pas gener d'autres PostgreSQL du PC
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d flightdelay"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  superset:
+    build: ./superset
+    image: flightdelay/superset:6.1.0-pg
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?definir SUPERSET_SECRET_KEY dans .env}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?definir SUPERSET_ADMIN_PASSWORD dans .env}
+      SUPERSET_CONFIG_PATH: /app/superset_config/superset_config.py
+    volumes:
+      - ./superset:/app/superset_config:ro
+    ports:
+      - "8088:8088"
+    # Initialisation (idempotente) puis serveur web
+    command:
+      - bash
+      - -c
+      - >-
+        superset db upgrade &&
+        (superset fab create-admin --username "$${SUPERSET_ADMIN_USER}" --firstname Admin --lastname FlightDelay --email admin@flightdelay.local --password "$${SUPERSET_ADMIN_PASSWORD}" || true) &&
+        superset init &&
+        superset run -h 0.0.0.0 -p 8088 --with-threads
+    restart: unless-stopped
+
+volumes:
+  minio-data:
+  pg-data:
