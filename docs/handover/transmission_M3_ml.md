@@ -59,17 +59,53 @@ dml exec spark-batch python -m src.ml.run_ml --steps train register predict --sa
 
 ## 4. Reste à faire (avec l'équipe)
 
-- **Hajar (M2)** : figer le nom réel de la table Gold du flux → paramètre
-  `stream_table` du DAG ; pour l'inférence streaming, charger
-  `models:/flightdelay-arr-delay/Production` via `mlflow.pyfunc.spark_udf`
-  (jar `org.mlflow:mlflow-spark_2.12:2.19.0` dans `spark.jars.packages`).
 - **Samia (M1)** : valider les choix de features (section 2) ; la table
   `gold/ml_features` et `gold/predictions` peuvent être ajoutées au catalogue.
 - **Tous** : premier run complet de bout en bout sur le PC (estimation :
   features ~30–60 min, train ~1–2 h selon échantillon, predict ~30 min,
   export PG ~15 min).
 
-## 5. Points de vigilance
+## 5. Interface avec M2 (Hajar) — contrat modèle
+
+### Ce que M3 fournit à M2
+
+- **Modèle** : `models:/flightdelay-arr-delay/Production` (v1 = GBT,
+  F1=0.4061, AUC=0.6473). Tracking URI : `http://mlflow:5000` (réseau docker)
+  ou `http://localhost:5000` depuis Windows.
+- **Le modèle embarque tout le pipeline** (5 StringIndexer + Imputer +
+  VectorAssembler + GBT) : `mlflow.spark.load_model(uri).transform(df)` suffit,
+  aucun encodage à refaire côté streaming.
+- **Chargement** : `MLFLOW_TRACKING_URI=http://mlflow:5000` puis
+  `mlflow.spark.load_model("models:/flightdelay-arr-delay/Production")` ;
+  pour du scoring micro-batch, `mlflow.pyfunc.spark_udf` est possible
+  (jar `org.mlflow:mlflow-spark_2.12:2.19.0`).
+- **Colonnes d'entrée requises** (noms exacts, alignés sur `silver/bts_flights`) :
+  `carrier_code, origin, dest, dep_time_block, arr_time_block, month,
+  day_of_month, day_of_week, distance_miles, distance_group,
+  crs_elapsed_time_min, flight_number, carrier_dot_id, crs_dep_time,
+  crs_arr_time` (+ identifiants `flight_id, flight_date, year` pour le suivi).
+- **Features dérivées à calculer** : `dep_hour`, `arr_hour` extraits de
+  `crs_dep_time`/`crs_arr_time` (format hhmm ; `'2400'` → 0) — logique dans
+  `src/ml/features/build_features.py::hhmm_hour`.
+- **Sortie** : `transform` ajoute `prediction` (0/1), `probability`
+  (VectorUDT — extraire `v[1]` via UDF, voir `add_prediction_columns` dans
+  `src/ml/evaluation/evaluate_model.py` → `prob_1` + `prediction` int).
+- **Biais connu** : le poids de classe à l'entraînement (~19 % de positifs)
+  tire les probabilités vers le haut (taux prédit ~42 % vs réel ~19 %) —
+  la classification reste correcte, interpréter `prob_1` avec prudence.
+
+### Ce que M3 attend de M2
+
+- **Chemin Delta de la table Gold du flux** → paramètre `stream_table` du
+  DAG (`check_stream`) et base pour alimenter les features en continu.
+- **Schéma Silver/stream aligné** : mêmes noms et types de colonnes que
+  `silver/bts_flights` pour les champs ci-dessus.
+- **Décision d'équipe** : où écrire les prédictions du flux
+  (`gold/predictions` à part ? table dédiée stream ?).
+- **`PSEUDO_KEY`** : utiliser la même clé que Samia (déjà partagée) pour que
+  `tail_number_hash` soit cohérent entre batch et streaming.
+
+## 6. Points de vigilance
 
 - `gold/ml_features` est **reconstruite par partition annuelle**
   (`replaceWhere`) : `--years 2026` ajoute/remplace seulement 2026.
