@@ -2,7 +2,8 @@ pandas
 numpy
 pyarrow
 scikit-learn
-mlflow
+pyspark==3.5.8          # aligne sur l'image spark-batch (requirements-batch.txt)
+mlflow==2.19.0          # aligne sur le serveur mlflow du compose ml-dev
 pytest
 python-dotenv
 matplotlib
