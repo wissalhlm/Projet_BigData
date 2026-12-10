@@ -40,10 +40,14 @@ Enchaînement en une commande : `python -m src.batch.run_batch --years AAAA [--m
 | Gold | `s3a://flightdelay-lake/gold/performance_airport` | Delta | — | 50 061 | — | `gold_cube.py` |
 | Gold | `s3a://flightdelay-lake/gold/performance_route` | Delta | — | 404 210 | — | `gold_cube.py` |
 | Gold | `s3a://flightdelay-lake/gold/performance_period` | Delta | — | 9 576 | — | `gold_cube.py` |
-| Restitution | PostgreSQL `flightdelay.public.gold_<table>` (×5) | Tables SQL | — | = Gold | 175 Mo + 132 Mo + 16 Mo + 3 Mo + 0,4 Mo | `export_gold_postgres.py` |
+| Gold | `s3a://flightdelay-lake/gold/ml_features` | Delta | `year` | ≈ 27,7 M | — | `src/ml/features/build_features.py` (M3) |
+| Gold | `s3a://flightdelay-lake/gold/predictions` | Delta | `year` | ≈ 7 M (2025) | — | `src/ml/prediction/predict.py` (M3) |
+| Restitution | PostgreSQL `flightdelay.public.gold_<table>` (×5) + `gold_predictions` | Tables SQL | — | = Gold | 175 Mo + 132 Mo + 16 Mo + 3 Mo + 0,4 Mo | `export_gold_postgres.py`, `predict.py` (M3) |
 
-Responsable de toutes ces tables : **Membre 1 (Samia)**. Le streaming (M2) et le ML (M3) écrivent leurs propres
-tables ; Silver et Gold batch sont en **lecture seule** pour eux.
+Responsable des 5 tables du cube et de leur export : **Membre 1 (Samia)**.
+`gold/ml_features` et `gold/predictions` : **Membre 3 (Wissal)** — détail dans
+`docs/handover/transmission_M3_ml.md`. Le streaming (M2) écrit ses propres tables ;
+Silver et Gold batch sont en **lecture seule** pour M2 et M3.
 
 ## 3. Fiches des tables
 

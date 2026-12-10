@@ -1,0 +1,5 @@
+# Dependances ML (Membre 3 - Wissal), ajoutees a l'image spark-batch.
+# mlflow : suivi d'experiences + registre de modeles (src/ml/*).
+# La version est figee : le client PySpark doit rester compatible avec le
+# serveur mlflow du compose (mlflow/mlflow:v2.19.0).
+mlflow==2.19.0

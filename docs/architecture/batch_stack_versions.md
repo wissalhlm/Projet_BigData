@@ -15,6 +15,8 @@ Statut : **proposition**, à valider avec Hajar (infrastructure Docker) et Wissa
 | `hadoop-aws` | 3.3.4 | Doit être identique à la version Hadoop embarquée par Spark 3.5 (vérifiée au test 2.4) |
 | `aws-java-sdk-bundle` | 1.12.262 | Version de SDK attendue par `hadoop-aws` 3.3.4 |
 | Stockage objet | MinIO (voir §3) | Exigé par l'architecture de la fiche |
+| MLflow (client + serveur) | 2.19.0 | Suivi d'expériences + registre (M3) ; `ghcr.io/mlflow/mlflow:v2.19.0` |
+| Apache Airflow | 2.10.5 (image `apache/airflow:2.10.5-python3.11`) | Orchestrateur du pipeline (M3) |
 
 ## 2. Pourquoi Spark 3.5 plutôt que Spark 4.x
 

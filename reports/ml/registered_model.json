@@ -1,0 +1,9 @@
+{
+  "model_name": "flightdelay-arr-delay",
+  "version": "1",
+  "stage": "Production",
+  "run_id": "d889eb61c0f9474ca2b823a042cb59f7",
+  "metric": "f1",
+  "metric_value": 0.4061,
+  "model_uri": "models:/flightdelay-arr-delay/Production"
+}

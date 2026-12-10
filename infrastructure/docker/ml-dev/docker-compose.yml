@@ -1,0 +1,101 @@
+# Environnement ML + orchestration du Membre 3 (Wissal).
+# FICHIER D'EXTENSION : a utiliser EN PLUS de batch-dev, jamais seul :
+#
+#   docker compose -f infrastructure/docker/batch-dev/docker-compose.yml ^
+#                  -f infrastructure/docker/ml-dev/docker-compose.yml ^
+#                  --env-file infrastructure/docker/batch-dev/.env up -d --build
+#
+# (alias pratique, a definir dans le profil PowerShell) :
+#   function dml { docker compose -f infrastructure/docker/batch-dev/docker-compose.yml `
+#       -f infrastructure/docker/ml-dev/docker-compose.yml `
+#       --env-file infrastructure/docker/batch-dev/.env @args }
+#
+# Ce fichier ajoute :
+#   - mlflow   : serveur MLflow (SQLite + artefacts locaux), UI sur http://localhost:5000
+#   - airflow  : orchestrateur, UI sur http://localhost:8090
+#   - a spark-batch : MLflow dans l'image (Dockerfile local) + MLFLOW_TRACKING_URI
+#
+# Pre-requis : l'image de base doit exister (build de batch-dev d'abord) :
+#   docker compose -f infrastructure/docker/batch-dev/docker-compose.yml --env-file infrastructure/docker/batch-dev/.env build spark-batch
+
+services:
+  spark-batch:
+    # Image ML = image batch + mlflow (infrastructure/docker/ml-dev/Dockerfile)
+    build:
+      context: ../ml-dev
+      dockerfile: Dockerfile
+    image: flightdelay/spark-ml:3.5.8-mlflow2.19
+    container_name: spark-batch          # nom stable pour le DAG Airflow
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_EXPERIMENT_NAME: flightdelay-arr-delay
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.19.0
+    command: >-
+      mlflow server
+      --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+      --serve-artifacts
+    volumes:
+      - mlflow-data:/mlflow
+    ports:
+      - "5000:5000"                     # UI + API MLflow
+    restart: unless-stopped
+
+  airflow:
+    build:
+      context: ../ml-dev/airflow
+      dockerfile: Dockerfile
+    image: flightdelay/airflow:2.10.5
+    depends_on:
+      mlflow:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      # SQLite est incompatible avec LocalExecutor -> metadonnees sur Postgres
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: >-
+        postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/airflow
+      # compte admin cree au premier demarrage (dev uniquement)
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
+      AIRFLOW_ADMIN_EMAIL: admin@flightdelay.local
+      # nom du conteneur Spark utilise par les taches du DAG
+      SPARK_CONTAINER: spark-batch
+      # chemin (dans le conteneur) de la table Gold du flux, pour check_stream
+      STREAM_GOLD_TABLE: ${STREAM_GOLD_TABLE:-s3a://flightdelay-lake/gold/flights_stream}
+    volumes:
+      - ../../../orchestration/dags:/opt/airflow/dags:ro
+      - /var/run/docker.sock:/var/run/docker.sock   # 'docker exec' vers spark-batch
+      - airflow-data:/opt/airflow
+    # root : acces au docker.sock (developpement local uniquement)
+    user: "0:0"
+    ports:
+      - "8090:8080"                     # UI Airflow
+    # NB : forme liste (argv) et non 'command: >- ...' — le scalaire plie
+    # cassait le bash -c (args --password/--role executes comme commandes).
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        airflow db migrate
+        airflow users create \
+          --username "$${AIRFLOW_ADMIN_USER}" \
+          --password "$${AIRFLOW_ADMIN_PASSWORD}" \
+          --firstname Admin --lastname FlightDelay \
+          --role Admin --email "$${AIRFLOW_ADMIN_EMAIL}" || true
+        # 'airflow standalone' ne monte pas toujours le webserver : services explicites
+        airflow scheduler &
+        airflow triggerer &
+        exec airflow webserver --port 8080
+    restart: unless-stopped
+
+volumes:
+  mlflow-data:
+  airflow-data:
