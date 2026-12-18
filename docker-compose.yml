@@ -1,0 +1,270 @@
+# =====================================================================
+# FlightDelay Analytics - Docker Compose UNIFIE (environnement commun)
+# =====================================================================
+# Remplace les 3 environnements separes :
+#   infrastructure/docker/batch-dev  (Samia - batch)
+#   infrastructure/docker/ml-dev     (Wissal - ML + orchestration)
+#   infra/                           (Hajar - streaming)
+#
+# Un seul MinIO, un seul PostgreSQL, une seule image Spark (3.5.8 + Delta 3.3.2).
+# Les services de chaque partie sont ranges dans des PROFILS :
+#
+#   (toujours)  minio, postgres
+#   batch       spark-batch, superset                      (Samia)
+#   streaming   kafka, kafka-ui, spark-streaming, grafana  (Hajar)
+#   ml          spark-batch, mlflow, airflow               (Wissal)
+#
+# Utilisation (depuis la racine du depot, fichier .env a la racine) :
+#   docker compose up -d                       -> profils de COMPOSE_PROFILES (.env)
+#   docker compose --profile batch up -d       -> socle + batch
+#   docker compose --profile batch --profile streaming --profile ml up -d   -> tout
+#
+# Mode d'emploi complet : docs/architecture/docker_compose_unifie.md
+# ATTENTION : ne jamais lancer "docker compose down -v" (supprime le Data Lake).
+name: flightdelay
+
+# --- Blocs communs (reutilises plus bas) ---------------------------------
+x-spark-build: &spark-build
+  context: infrastructure/docker/batch-dev
+  target: platform                       # image batch + connecteur Kafka + dependances ML
+  additional_contexts:
+    ml: infrastructure/docker/ml-dev     # fournit requirements-ml.txt (Wissal)
+
+x-spark-env: &spark-env
+  S3_ENDPOINT: http://minio:9000
+  S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+  SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-4g}
+  PSEUDO_KEY: ${PSEUDO_KEY:?definir PSEUDO_KEY dans .env}
+  PG_HOST: postgres
+  PG_PORT: "5432"
+  PG_DB: flightdelay
+  PG_USER: ${POSTGRES_USER}
+  PG_PASSWORD: ${POSTGRES_PASSWORD}
+
+services:
+  # =================== SOCLE COMMUN (toujours demarre) ===================
+  minio:
+    # L'image officielle minio/minio n'est plus publiee (docs/architecture/batch_stack_versions.md)
+    image: cgr.dev/chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    user: "0:0"   # dev uniquement : evite les problemes de droits sur le volume
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?definir MINIO_ROOT_USER dans .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?definir MINIO_ROOT_PASSWORD dans .env}
+    ports:
+      - "9000:9000"   # API S3 (Spark)
+      - "9001:9001"   # console web
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16.6
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?definir POSTGRES_USER dans .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: flightdelay          # tables Gold (batch, streaming, predictions)
+    ports:
+      - "5433:5432"   # 5433 cote Windows pour ne pas gener un autre PostgreSQL du PC
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      # bases superset + airflow, creees au PREMIER demarrage (volume vide)
+      - ./infrastructure/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d flightdelay"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # =================== BATCH (Samia) + ML (Wissal) ===================
+  spark-batch:
+    profiles: ["batch", "ml"]
+    build: *spark-build
+    image: flightdelay/spark-platform:3.5.8-delta3.3.2
+    container_name: spark-batch          # nom fixe : utilise par le DAG Airflow (docker exec)
+    depends_on:
+      - minio
+    environment:
+      <<: *spark-env
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_EXPERIMENT_NAME: flightdelay-arr-delay
+    volumes:
+      - .:/workspace                     # le depot entier : code modifie sous Windows visible tout de suite
+    ports:
+      - "4040:4040"   # interface web Spark (pendant un job)
+    mem_limit: 6g
+
+  superset:
+    profiles: ["batch"]
+    build: ./infrastructure/docker/batch-dev/superset
+    image: flightdelay/superset:6.1.0-pg
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?definir SUPERSET_SECRET_KEY dans .env}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?definir SUPERSET_ADMIN_PASSWORD dans .env}
+      SUPERSET_CONFIG_PATH: /app/superset_config/superset_config.py
+    volumes:
+      - ./infrastructure/docker/batch-dev/superset:/app/superset_config:ro
+    ports:
+      - "8088:8088"
+    command:
+      - bash
+      - -c
+      - >-
+        superset db upgrade &&
+        (superset fab create-admin --username "$${SUPERSET_ADMIN_USER}" --firstname Admin --lastname FlightDelay --email admin@flightdelay.local --password "$${SUPERSET_ADMIN_PASSWORD}" || true) &&
+        superset init &&
+        superset run -h 0.0.0.0 -p 8088 --with-threads
+    restart: unless-stopped
+
+  # =================== STREAMING (Hajar) ===================
+  kafka:
+    profiles: ["streaming"]
+    image: apache/kafka:3.7.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # 2 listeners : INTERNAL pour les conteneurs (kafka:9092),
+      # EXTERNAL pour les producteurs lances sous Windows (localhost:9092)
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:9094,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data   # dans le volume : les topics survivent au redemarrage
+    ports:
+      - "9092:9094"   # Windows localhost:9092 -> listener EXTERNAL
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    restart: unless-stopped
+
+  kafka-ui:
+    profiles: ["streaming"]
+    image: provectuslabs/kafka-ui:v0.7.2
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_CLUSTERS_0_NAME: flightdelay
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  spark-streaming:
+    profiles: ["streaming"]
+    build: *spark-build                  # meme image que spark-batch (Delta, S3A, Kafka, JDBC)
+    image: flightdelay/spark-platform:3.5.8-delta3.3.2
+    container_name: spark-streaming
+    depends_on:
+      - minio
+      - kafka
+    environment:
+      <<: *spark-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    volumes:
+      - .:/workspace
+    ports:
+      - "4041:4040"   # interface web Spark du flux
+    mem_limit: 4g
+
+  grafana:
+    profiles: ["streaming"]
+    image: grafana/grafana:12.0.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?definir GRAFANA_ADMIN_PASSWORD dans .env}
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana   # dashboards et sources de donnees conserves
+    restart: unless-stopped
+
+  # =================== ML + ORCHESTRATION (Wissal) ===================
+  mlflow:
+    profiles: ["ml"]
+    image: ghcr.io/mlflow/mlflow:v2.19.0
+    command: >-
+      mlflow server
+      --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+      --serve-artifacts
+    volumes:
+      - mlflow-data:/mlflow
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  airflow:
+    profiles: ["ml"]
+    build: ./infrastructure/docker/ml-dev/airflow
+    image: flightdelay/airflow:2.10.5
+    depends_on:
+      mlflow:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: >-
+        postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/airflow
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?definir AIRFLOW_ADMIN_PASSWORD dans .env}
+      AIRFLOW_ADMIN_EMAIL: admin@flightdelay.local
+      SPARK_CONTAINER: spark-batch
+      STREAM_GOLD_TABLE: ${STREAM_GOLD_TABLE:-s3a://flightdelay-lake/gold/flights_stream}
+    volumes:
+      - ./orchestration/dags:/opt/airflow/dags:ro
+      - /var/run/docker.sock:/var/run/docker.sock   # 'docker exec' vers spark-batch (dev uniquement)
+      - airflow-data:/opt/airflow
+    user: "0:0"   # acces au docker.sock (dev uniquement)
+    ports:
+      - "8090:8080"
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        airflow db migrate
+        airflow users create \
+          --username "$${AIRFLOW_ADMIN_USER}" \
+          --password "$${AIRFLOW_ADMIN_PASSWORD}" \
+          --firstname Admin --lastname FlightDelay \
+          --role Admin --email "$${AIRFLOW_ADMIN_EMAIL}" || true
+        airflow scheduler &
+        airflow triggerer &
+        exec airflow webserver --port 8080
+    restart: unless-stopped
+
+# Les noms reprennent ceux des anciens environnements batch-dev / ml-dev :
+# le Data Lake, les tables PostgreSQL, Superset, MLflow et Airflow deja crees
+# sont REUTILISES tels quels (aucune donnee a recharger).
+volumes:
+  minio-data:
+    name: flightdelay-batch-dev_minio-data
+  pg-data:
+    name: flightdelay-batch-dev_pg-data
+  mlflow-data:
+    name: flightdelay-batch-dev_mlflow-data
+  airflow-data:
+    name: flightdelay-batch-dev_airflow-data
+  kafka-data:
+    name: flightdelay_kafka-data
+  grafana-data:
+    name: flightdelay_grafana-data

@@ -1,6 +1,6 @@
 # Image Spark batch de developpement (Membre 1 - Samia)
 # Spark 3.5.8 (PySpark) + Delta Lake 3.3.2 + connecteur S3A pour MinIO, Java 17, Python 3.11
-FROM python:3.11-slim-bookworm
+FROM python:3.11-slim-bookworm AS batch
 
 ARG DELTA_VERSION=3.3.2
 ARG HADOOP_VERSION=3.3.4
@@ -56,6 +56,46 @@ RUN set -eux; \
 # Outils de test (etape 8) : couche separee, les couches precedentes restent en cache
 COPY requirements-dev.txt /tmp/requirements-dev.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt
+
+WORKDIR /workspace
+ENV PYTHONPATH=/workspace
+CMD ["sleep", "infinity"]
+
+# =====================================================================
+# Image COMMUNE de la plateforme (docker-compose.yml a la racine du depot)
+# = image batch ci-dessus + connecteur Kafka (streaming, Membre 2)
+#   + dependances ML (Membre 3). Construite avec :
+#     docker compose build spark-batch
+# Le compose batch-dev seul continue de construire l'etape "batch".
+# =====================================================================
+FROM batch AS platform
+
+# Connecteur Kafka de Spark Structured Streaming, aligne sur Spark 3.5.8
+# (versions des dependances lues dans le POM spark-sql-kafka-0-10_2.12-3.5.8).
+ARG SPARK_VERSION=3.5.8
+ARG KAFKA_CLIENTS_VERSION=3.4.1
+ARG COMMONS_POOL2_VERSION=2.11.1
+RUN set -eux; \
+    cd "$SPARK_HOME/jars"; \
+    test -f "spark-core_2.12-${SPARK_VERSION}.jar" || { echo "Spark de l'image != ${SPARK_VERSION} : versions incompatibles"; exit 1; }; \
+    M=https://repo1.maven.org/maven2; \
+    dl() { \
+        f="$(basename "$1")"; \
+        if [ -f "$f" ]; then echo "deja present : $f"; return 0; fi; \
+        curl -fSL --http1.1 --retry 8 --retry-delay 5 --retry-all-errors -o "$f" "$M/$1"; \
+        sha="$(curl -fsSL --retry 5 --retry-all-errors "$M/$1.sha1" | cut -d' ' -f1 | tr -d '\r\n')"; \
+        echo "$sha  $f" | sha1sum -c -; \
+    }; \
+    dl "org/apache/spark/spark-sql-kafka-0-10_2.12/${SPARK_VERSION}/spark-sql-kafka-0-10_2.12-${SPARK_VERSION}.jar"; \
+    dl "org/apache/spark/spark-token-provider-kafka-0-10_2.12/${SPARK_VERSION}/spark-token-provider-kafka-0-10_2.12-${SPARK_VERSION}.jar"; \
+    dl "org/apache/kafka/kafka-clients/${KAFKA_CLIENTS_VERSION}/kafka-clients-${KAFKA_CLIENTS_VERSION}.jar"; \
+    dl "org/apache/commons/commons-pool2/${COMMONS_POOL2_VERSION}/commons-pool2-${COMMONS_POOL2_VERSION}.jar"; \
+    ls -1 | grep -E "kafka|pool2"
+
+# Dependances ML (mlflow 2.19.0...) : meme fichier que l'image ml-dev de Wissal
+# (contexte de build "ml" = infrastructure/docker/ml-dev, declare dans le compose racine)
+COPY --from=ml requirements-ml.txt /tmp/requirements-ml.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-ml.txt
 
 WORKDIR /workspace
 ENV PYTHONPATH=/workspace

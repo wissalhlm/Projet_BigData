@@ -23,7 +23,9 @@ services:
     restart: unless-stopped
 
   spark-batch:
-    build: .
+    build:
+      context: .
+      target: batch   # etape batch du Dockerfile (l'etape platform sert au compose racine)
     image: flightdelay/spark-batch:3.5.8-delta3.3.2
     depends_on:
       - minio
