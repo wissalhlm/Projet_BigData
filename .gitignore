@@ -47,3 +47,4 @@ Thumbs.db
 
 # Exception : exports de dashboards Superset (petits fichiers, sans donnees ni mot de passe)
 !dashboards/superset/*.zip
+.venv-ml/
