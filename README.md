@@ -3,7 +3,7 @@
 ### Big Data Platform for Flight Delay Analysis and Prediction
 
 > Academic Big Data decision-making project – EMSI, 5th year IADO (Group 1), 2026–2027
-> Supervised by **Mme Fatima Zahra Mdarbi**
+> Supervised by **Mme Fatima Ezzahra MDARBI**
 
 ---
 
