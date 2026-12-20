@@ -1,208 +1,205 @@
 # ✈️ FlightDelay Analytics
 
-### Big Data Platform for Flight Delay Analysis and Prediction
-
-> Academic Big Data decision-making project – EMSI, 5th year IADO (Group 1), 2026–2027
-> Supervised by **Mme Fatima Zahra Mdarbi**
+### Plateforme Big Data d'analyse et de prédiction des retards aériens
 
 ---
 
-## 1. Project Overview
+## 1. Présentation du projet
 
-FlightDelay Analytics is a Big Data decision-support platform that analyses historical flight delays and predicts the risk of arrival delay.
+FlightDelay Analytics est une plateforme Big Data d'aide à la décision qui analyse l'historique des retards aériens et prédit le risque de retard à l'arrivée.
 
-It combines **38.3 million historical US domestic flights** (BTS, 2020–2025) with **real-time aviation data** (aircraft positions, airport weather) to help airlines and airport managers anticipate disruptions.
+Elle combine **38,3 millions de vols intérieurs américains** (BTS, 2020–2025) et des **données aériennes en temps réel** (positions des avions, météo des aéroports) pour aider les compagnies aériennes et les gestionnaires d'aéroports à anticiper les perturbations.
 
-| Key figure | Value |
+| Indicateur | Valeur |
 |---|---|
-| Flights processed (Silver) | **38,341,454** (+ 1 row in quarantine) |
-| Source files | 72 monthly BTS files – 1.92 GB zipped, 17.30 GB CSV |
-| Delay rate (arrival ≥ 15 min) | **19.2 %** |
-| Average arrival delay | 5.2 min |
-| Cancellation rate | 2.22 % |
-| Critical data-quality checks | 49 / 49 passed for each of the 6 years |
-| Production model (GBT) on 2025 | **F1 = 0.406**, AUC = 0.647 |
+| Vols traités (Silver) | **38 341 454** (+ 1 ligne en quarantaine) |
+| Fichiers sources | 72 fichiers BTS mensuels – 1,92 Go compressés, 17,30 Go de CSV |
+| Taux de retard (arrivée ≥ 15 min) | **19,2 %** |
+| Retard moyen à l'arrivée | 5,2 min |
+| Taux d'annulation | 2,22 % |
+| Contrôles qualité critiques | 49 / 49 réussis pour chacune des 6 années |
+| Modèle en production (GBT) sur 2025 | **F1 = 0,406**, AUC = 0,647 |
 
-## 2. Business Problem
+## 2. Problématique métier
 
-Flight delays are driven by weather, airport congestion, airline operations and knock-on effects from earlier flights.
+Les retards aériens dépendent de la météo, de la congestion des aéroports, des opérations des compagnies et de l'effet boule de neige des vols précédents.
 
-The project aims to:
-- analyse historical flight performance by airline, airport, route and period;
-- identify the factors associated with delays;
-- predict arrivals delayed by **15 minutes or more**, using only information known before departure;
-- monitor current air traffic and weather;
-- deliver analytical dashboards and real-time monitoring.
+Le projet a pour objectifs de :
+- analyser les performances des vols par compagnie, aéroport, trajet et période ;
+- identifier les facteurs associés aux retards ;
+- prédire les arrivées en retard d'**au moins 15 minutes**, uniquement à partir d'informations connues avant le départ ;
+- suivre le trafic aérien et la météo en temps réel ;
+- fournir des tableaux de bord analytiques et un suivi temps réel.
 
-## 3. Data Sources
+## 3. Sources de données
 
-| Source | Kafka topic / format | Data | Usage |
+| Source | Topic Kafka / format | Données | Usage |
 |---|---|---|---|
-| BTS – On-Time Performance | Monthly CSV, 2020–2025 | Flights, airlines, airports, schedules, delays, causes | Batch processing, analytics, ML training |
-| BTS flight replay | `flight-events` | Flights sent one by one (simulated clock) | Continuous prediction (controlled simulation) |
-| OpenSky Network | `aircraft-states` | Aircraft positions, altitude, speed | Real-time traffic monitoring |
-| Aviation Weather Center (METAR) | `weather-metar` | Airport weather observations | Real-time weather monitoring |
+| BTS – On-Time Performance | CSV mensuels, 2020–2025 | Vols, compagnies, aéroports, horaires, retards, causes | Traitement batch, analyses, entraînement du modèle |
+| Rejeu des vols BTS | `flight-events` | Vols envoyés un par un (horloge simulée) | Prédiction en continu (simulation contrôlée) |
+| OpenSky Network | `aircraft-states` | Positions, altitude, vitesse des avions | Suivi du trafic en temps réel |
+| Aviation Weather Center (METAR) | `weather-metar` | Observations météo des aéroports | Suivi de la météo en temps réel |
 
 ## 4. Architecture
 
-The platform follows a **Lambda architecture** organised as a **Medallion lakehouse** on Delta Lake.
+La plateforme suit une **architecture Lambda** organisée en **lakehouse Medallion** sur Delta Lake.
 
-![Global architecture](docs/architecture/architecture_globale.png)
+![Architecture globale](docs/architecture/architecture_globale.png)
 
-- **Batch layer** – Spark processes the full BTS history (source of truth).
-- **Speed layer** – Kafka + Spark Structured Streaming process live events in micro-batches.
-- **Serving layer** – Gold tables in Delta Lake (MinIO), exported to PostgreSQL for Superset, Grafana and the portal.
+- **Couche batch** – Spark traite tout l'historique BTS (source de vérité).
+- **Couche speed** – Kafka et Spark Structured Streaming traitent les événements en direct, en micro-batchs.
+- **Couche de restitution** – les tables Gold de Delta Lake (MinIO) sont exportées vers PostgreSQL pour Superset, Grafana et le portail.
 
-| Layer | Content |
+| Couche | Contenu |
 |---|---|
-| **Landing** | Original BTS ZIP archives, SHA-256 verified |
-| **Bronze** | Raw data as received, with ingestion timestamp and source file |
-| **Silver** | 52 typed columns, unique `flight_id`, pseudonymised tail number, 16 validation rules, quarantine |
-| **Gold** | Analytical cube + 4 views (airline, airport, route, period), ML features, predictions |
+| **Landing** | Archives ZIP BTS d'origine, empreinte SHA-256 vérifiée |
+| **Bronze** | Données brutes telles que reçues, avec horodatage d'ingestion et fichier source |
+| **Silver** | 52 colonnes typées, identifiant unique `flight_id`, immatriculation pseudonymisée, 16 règles de validation, quarantaine |
+| **Gold** | Cube analytique et 4 vues (compagnie, aéroport, trajet, période), features du modèle, prédictions |
 
-## 5. Machine Learning
+## 5. Machine learning
 
-- **Target:** `arr_del15` – 1 if the flight arrives ≥ 15 minutes late.
-- **Features:** 15 variables known before departure (airline, airports, time block, day, month, distance, scheduled duration…) + 2 derived hours. Post-departure columns are excluded and checked by a unit test.
-- **Models:** Logistic Regression and Gradient-Boosted Trees (Spark MLlib), compared in MLflow.
-- **Temporal validation:** training on **2022–2024**, test on **2025** (2020–2021 excluded: COVID period).
-- **Result:** GBT registered in MLflow as `flightdelay-arr-delay` v1 (Production) – F1 0.406, AUC 0.647.
-- The model favours recall (≈ 42 % of flights flagged vs ≈ 19 % actually late): it is a **risk indicator**, not a certainty.
+- **Cible :** `arr_del15`, qui vaut 1 si le vol arrive avec au moins 15 minutes de retard.
+- **Variables :** 15 variables connues avant le départ (compagnie, aéroports, tranche horaire, jour, mois, distance, durée prévue…) et 2 heures dérivées. Les colonnes connues seulement après le vol sont exclues, ce que vérifie un test unitaire.
+- **Modèles :** régression logistique et Gradient-Boosted Trees (Spark MLlib), comparés dans MLflow.
+- **Validation chronologique :** entraînement sur **2022–2024**, test sur **2025**. Les années 2020–2021 (période COVID) sont exclues de l'entraînement.
+- **Résultat :** le GBT est enregistré dans MLflow sous le nom `flightdelay-arr-delay`, version 1 (Production), avec un F1 de 0,406 et une AUC de 0,647.
+- Le modèle privilégie le rappel : il annonce environ 42 % de vols en retard, contre environ 19 % en réalité. C'est un **indicateur de risque**, pas une certitude.
 
-## 6. Technology Stack
+## 6. Technologies
 
-| Area | Tools (versions) |
+| Domaine | Outils (versions) |
 |---|---|
-| Processing | Apache Spark 3.5.8 (PySpark, Spark SQL, Structured Streaming, MLlib) |
-| Storage | Delta Lake 3.3.2 · MinIO (S3) · PostgreSQL 16.6 |
-| Streaming | Apache Kafka 3.7.0 (KRaft) · Kafka UI · *Kafka Connect (planned)* |
-| Data quality | Great Expectations 1.25.0 |
-| Orchestration & ML tracking | Apache Airflow 2.10.5 · MLflow 2.19.0 |
-| Visualisation | Apache Superset 6.1.0 · Grafana 12.0.0 · Streamlit 1.68.0 (portal) |
-| Infrastructure | Docker Compose (single shared environment) |
+| Traitement | Apache Spark 3.5.8 (PySpark, Spark SQL, Structured Streaming, MLlib) |
+| Stockage | Delta Lake 3.3.2 · MinIO (S3) · PostgreSQL 16.6 |
+| Streaming | Apache Kafka 3.7.0 (KRaft) · Kafka UI · *Kafka Connect (prévu)* |
+| Qualité des données | Great Expectations 1.25.0 |
+| Orchestration et suivi des modèles | Apache Airflow 2.10.5 · MLflow 2.19.0 |
+| Visualisation | Apache Superset 6.1.0 · Grafana 12.0.0 · Streamlit 1.68.0 (portail) |
+| Infrastructure | Docker Compose (un seul environnement commun) |
 
-## 7. Quick Start
+## 7. Démarrage rapide
 
-**Prerequisites:** Docker Desktop (≥ 8 GB RAM for Docker, ≥ 15 GB free disk), Git, PowerShell or a shell.
+**Prérequis :** Docker Desktop (au moins 8 Go de RAM pour Docker et 15 Go d'espace disque libre), Git, PowerShell ou un terminal.
 
 ```powershell
-# 1. Configuration (never commit .env)
-Copy-Item .env.example .env      # then change every password in .env
+# 1. Configuration (ne jamais committer le fichier .env)
+Copy-Item .env.example .env      # puis changer tous les mots de passe dans .env
 
-# 2. Build the shared Spark image, then start the services
+# 2. Construire l'image Spark commune, puis démarrer les services
 docker compose build spark-batch
 docker compose --profile batch --profile portal up -d
 docker compose ps
 ```
 
-Services are grouped into **profiles** (MinIO and PostgreSQL always start):
+Les services sont regroupés en **profils**. MinIO et PostgreSQL démarrent toujours :
 
-| Profile | Services | Interfaces |
+| Profil | Services | Interfaces |
 |---|---|---|
-| *(always)* | `minio`, `postgres` | MinIO console http://localhost:9001 · PostgreSQL `localhost:5433` |
-| `batch` | `spark-batch`, `superset` | Spark UI http://localhost:4040 · Superset http://localhost:8088 |
+| *(toujours)* | `minio`, `postgres` | Console MinIO http://localhost:9001 · PostgreSQL `localhost:5433` |
+| `batch` | `spark-batch`, `superset` | Interface Spark http://localhost:4040 · Superset http://localhost:8088 |
 | `streaming` | `kafka`, `kafka-ui`, `spark-streaming`, `grafana` | Kafka UI http://localhost:8080 · Grafana http://localhost:3000 |
 | `ml` | `spark-batch`, `mlflow`, `airflow` | MLflow http://localhost:5000 · Airflow http://localhost:8090 |
-| `portal` | `portal` | Portal http://localhost:8501 |
+| `portal` | `portal` | Portail http://localhost:8501 |
 
-> ⚠️ Never run `docker compose down -v`: `-v` deletes the volumes (Data Lake, PostgreSQL).
-> Full guide: [`docs/architecture/docker_compose_unifie.md`](docs/architecture/docker_compose_unifie.md).
+> ⚠️ Ne jamais lancer `docker compose down -v` : l'option `-v` supprime les volumes (Data Lake, PostgreSQL).
+> Guide complet : [`docs/architecture/docker_compose_unifie.md`](docs/architecture/docker_compose_unifie.md).
 
-## 8. Running the Pipelines
+## 8. Lancer les pipelines
 
 ```powershell
-# Batch: stage -> bronze -> silver -> quality -> gold -> export (use --dry-run to preview)
+# Batch : stage -> bronze -> silver -> quality -> gold -> export (--dry-run pour afficher le plan)
 docker compose exec spark-batch python -m src.batch.run_batch --years 2025 --dry-run
 
-# Machine learning: features -> train -> register -> predict
+# Machine learning : features -> train -> register -> predict
 docker compose exec spark-batch python -m src.ml.run_ml --dry-run
 
-# Tests (unit tests + 14 integration tests on the full Data Lake)
+# Tests (tests unitaires + 14 tests d'intégration sur le Data Lake complet)
 docker compose exec spark-batch python -m pytest tests/unit -q
 docker compose exec spark-batch python -m pytest -m integration -q
 ```
 
-Airflow orchestrates the whole chain with the DAG `flightdelay_pipeline`
-(download → landing → batch → tests → features → train/register → predict → check_stream).
+Airflow orchestre toute la chaîne avec le DAG `flightdelay_pipeline` :
+download → landing → batch → tests → features → train/register → predict → check_stream.
 
-## 9. Dashboards and Portal
+## 9. Tableaux de bord et portail
 
-- **Superset – « Performance des vols »**: KPIs, monthly trend, airlines, airports, routes, day × hour heatmap, delay causes.
-- **Superset – « Prédiction des retards »**: model predictions.
-- **Grafana**: real-time monitoring of the stream (aircraft positions).
-- **Streamlit portal** (read-only on PostgreSQL), in two spaces:
-  - *Decision-maker space*: key figures, historical analysis with filters, prediction search, real-time departure board;
-  - *Behind the scenes*: architecture, data pipeline, data quality, governance, service supervision, team.
+- **Superset – « Performance des vols »** : indicateurs clés, évolution mensuelle, compagnies, aéroports, trajets, carte de chaleur jour × heure, causes des retards.
+- **Superset – « Prédiction des retards »** : prédictions du modèle.
+- **Grafana** : suivi en temps réel du flux (positions des avions).
+- **Portail Streamlit**, en lecture seule sur PostgreSQL, organisé en deux espaces :
+  - *Espace décideur* : chiffres clés, analyse historique avec filtres, recherche de vols à risque, tableau des départs en temps réel ;
+  - *Coulisses du projet* : architecture, pipeline de données, qualité, gouvernance, supervision des services, équipe.
 
-## 10. Repository Structure
+## 10. Structure du dépôt
 
 ```text
 Projet_BigData/
-├── dashboards/superset/        # Superset dashboard exports
+├── dashboards/superset/        # Exports des dashboards Superset
 ├── docs/
-│   ├── architecture/           # Unified Docker Compose guide, stack versions, architecture diagram
-│   ├── data/                   # Data catalogue, Silver schema, BTS inventory
-│   ├── handover/               # Hand-over notes between members, real-time prediction contract
-│   └── quality/                # Great Expectations reports
-├── infra/                      # Former streaming environment (kept until validation)
-├── infrastructure/docker/      # Spark image (batch-dev), ML image (ml-dev), PostgreSQL init scripts
-├── notebooks/                  # BTS exploration
-├── orchestration/dags/         # Airflow DAG
-├── reports/ml/                 # Registered model report
-├── scripts/                    # Download, MinIO buckets, checks
+│   ├── architecture/           # Guide du Docker Compose unifié, versions, schéma d'architecture
+│   ├── data/                   # Catalogue de données, schéma Silver, inventaire BTS
+│   ├── handover/               # Notes de transmission entre membres, contrat des prédictions temps réel
+│   └── quality/                # Rapports Great Expectations
+├── infra/                      # Ancien environnement streaming (conservé jusqu'à validation)
+├── infrastructure/docker/      # Image Spark (batch-dev), image ML (ml-dev), scripts d'initialisation PostgreSQL
+├── notebooks/                  # Exploration des données BTS
+├── orchestration/dags/         # DAG Airflow
+├── reports/ml/                 # Rapport du modèle enregistré
+├── scripts/                    # Téléchargement, buckets MinIO, vérifications
 ├── src/
 │   ├── batch/                  # Ingestion, Bronze, Silver, Gold, export, run_batch
-│   ├── common/                 # Spark session, config, Silver schema, cleaning
-│   ├── ml/                     # Target, features, training, evaluation, registry, prediction
-│   ├── portal/                 # Streamlit portal
-│   ├── quality/                # Great Expectations suites
-│   └── streaming/              # Kafka producers, Structured Streaming, real-time scoring
-├── tests/                      # Unit and integration tests
-├── docker-compose.yml          # Unified environment (profiles)
-└── .env.example                # Configuration template (no secrets)
+│   ├── common/                 # Session Spark, configuration, schéma Silver, nettoyage
+│   ├── ml/                     # Cible, features, entraînement, évaluation, registre, prédiction
+│   ├── portal/                 # Portail Streamlit
+│   ├── quality/                # Suites Great Expectations
+│   └── streaming/              # Producteurs Kafka, Structured Streaming, scoring temps réel
+├── tests/                      # Tests unitaires et d'intégration
+├── docker-compose.yml          # Environnement unifié (profils)
+└── .env.example                # Modèle de configuration (sans secrets)
 ```
 
-Large datasets are **never** stored in Git: they live in MinIO (Docker volumes).
+Les jeux de données volumineux ne sont **jamais** stockés dans Git : ils restent dans MinIO (volumes Docker).
 
 ## 11. Documentation
 
-| Document | Content |
+| Document | Contenu |
 |---|---|
-| [`docs/data/catalog.md`](docs/data/catalog.md) | Data catalogue, lineage, Gold dictionary |
-| [`docs/data/silver_schema.md`](docs/data/silver_schema.md) | Silver schema and validation rules |
-| [`docs/quality/gx_silver_report.md`](docs/quality/gx_silver_report.md) | Data-quality results 2020–2025 |
-| [`docs/handover/transmission_M1_silver.md`](docs/handover/transmission_M1_silver.md) | Batch hand-over (M1) |
-| [`docs/handover/transmission_M3_ml.md`](docs/handover/transmission_M3_ml.md) | ML hand-over and model contract (M3) |
-| [`docs/handover/contrat_predictions_temps_reel.md`](docs/handover/contrat_predictions_temps_reel.md) | Real-time prediction contract |
-| [`docs/architecture/docker_compose_unifie.md`](docs/architecture/docker_compose_unifie.md) | Unified environment guide |
+| [`docs/data/catalog.md`](docs/data/catalog.md) | Catalogue de données, lignage, dictionnaire Gold |
+| [`docs/data/silver_schema.md`](docs/data/silver_schema.md) | Schéma Silver et règles de validation |
+| [`docs/quality/gx_silver_report.md`](docs/quality/gx_silver_report.md) | Résultats qualité 2020–2025 |
+| [`docs/handover/transmission_M1_silver.md`](docs/handover/transmission_M1_silver.md) | Transmission de la partie batch (M1) |
+| [`docs/handover/transmission_M3_ml.md`](docs/handover/transmission_M3_ml.md) | Transmission ML et contrat du modèle (M3) |
+| [`docs/handover/contrat_predictions_temps_reel.md`](docs/handover/contrat_predictions_temps_reel.md) | Contrat des prédictions temps réel |
+| [`docs/architecture/docker_compose_unifie.md`](docs/architecture/docker_compose_unifie.md) | Guide de l'environnement unifié |
 
-## 12. Governance and Security
+## 12. Gouvernance et sécurité
 
-- No personal passenger data (BTS contains operational flight data only).
-- Traceability: SHA-256 of every source file, origin columns in Bronze, Delta history, lineage in the catalogue.
-- Minimisation: Silver keeps 52 useful columns out of 109.
-- Pseudonymisation: aircraft tail number replaced by a salted SHA-256 hash (`PSEUDO_KEY`).
-- Secrets only in environment variables (`.env`, never committed); the portal connects read-only.
+- Aucune donnée personnelle de passager : BTS ne contient que des données opérationnelles de vols.
+- Traçabilité : empreinte SHA-256 de chaque fichier source, colonnes d'origine en Bronze, historique Delta, lignage dans le catalogue.
+- Minimisation : la couche Silver ne garde que 52 colonnes utiles sur 109.
+- Pseudonymisation : l'immatriculation des avions est remplacée par une empreinte SHA-256 salée (`PSEUDO_KEY`).
+- Secrets uniquement dans des variables d'environnement (`.env`, jamais commité) ; le portail se connecte en lecture seule.
 
-## 13. Project Status
+## 13. État du projet
 
-| Component | Status |
+| Composant | État |
 |---|---|
-| Batch pipeline (Landing → Bronze → Silver → Gold → PostgreSQL) | ✅ Done – 6 years processed and tested |
-| Data quality (Great Expectations) | ✅ Done |
-| Superset « Performance des vols » | ✅ Done |
-| ML model (GBT, MLflow) and 2025 predictions | ✅ Done |
-| Airflow orchestration | ✅ Done |
-| Unified Docker Compose | ✅ Batch profile validated · streaming and ML profiles under validation |
-| Streaming (OpenSky, METAR, Structured Streaming, Grafana) | 🚧 Working in the member's environment, being adapted to the unified environment |
-| Real-time scoring of the BTS replay | 🚧 In progress (test producer, real 2025 replay to plug in) |
-| Batch / streaming reconciliation (Delta MERGE) | 🚧 Planned |
-| Streamlit portal | ✅ Done (real-time page in demo mode until the replay is live) |
+| Pipeline batch (Landing → Bronze → Silver → Gold → PostgreSQL) | ✅ Terminé – 6 années traitées et testées |
+| Qualité des données (Great Expectations) | ✅ Terminé |
+| Superset « Performance des vols » | ✅ Terminé |
+| Modèle ML (GBT, MLflow) et prédictions 2025 | ✅ Terminé |
+| Orchestration Airflow | ✅ Terminé |
+| Streaming (OpenSky, METAR, Structured Streaming, Grafana) | ✅ Terminé – fonctionne dans l'environnement streaming (`infra/`) |
+| Réconciliation batch / streaming (MERGE Delta, `is_provisional`) | ✅ Terminé |
+| Scoring temps réel (Kafka → modèle MLflow → PostgreSQL) | ✅ Terminé – avec un producteur de test ; rejeu réel des vols BTS 2025 à brancher |
+| Portail Streamlit | ✅ Terminé |
+| Docker Compose unifié | ✅ Profils batch et portail validés · scripts streaming à passer sur les identifiants du `.env` |
 
-## 14. Team
+## 14. Équipe
 
-| Member | Responsibility |
+| Membre | Responsabilité |
 |---|---|
-| **Samia Jrida** | Data Engineering & Batch Processing |
-| **Hajar Nabaoui** | Streaming & Infrastructure |
-| **Wissal Halimi** | Machine Learning & Orchestration |
+| **Samia Jrida** | Data Engineering et traitement batch |
+| **Hajar Nabaoui** | Streaming et infrastructure |
+| **Wissal Halimi** | Machine learning et orchestration |
