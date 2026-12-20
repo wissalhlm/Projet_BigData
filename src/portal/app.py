@@ -41,5 +41,3 @@ st.logo(str(HERE / "assets" / "logo.svg"), size="large", icon_image=str(HERE / "
 
 st.navigation(pages).run()
 
-with st.sidebar:
-    st.caption("Projet Big Data · Samia Jrida · Hajar Nabaoui · Wissal Halimi")
