@@ -23,6 +23,7 @@ Un seul `docker-compose.yml` à la racine du dépôt, un seul fichier `.env` à 
 | `batch` | `spark-batch`, `superset` | Samia | Spark http://localhost:4040 · Superset http://localhost:8088 |
 | `streaming` | `kafka`, `kafka-ui`, `spark-streaming`, `grafana` | Hajar | Kafka `localhost:9092` · Kafka UI http://localhost:8080 · Spark http://localhost:4041 · Grafana http://localhost:3000 |
 | `ml` | `spark-batch`, `mlflow`, `airflow` | Wissal | MLflow http://localhost:5000 · Airflow http://localhost:8090 |
+| `portal` | `portal` (Streamlit, lecture seule sur PostgreSQL) | commun | Portail http://localhost:8501 |
 
 Aucun port n'est publié deux fois : tous les profils peuvent tourner ensemble.
 
@@ -103,7 +104,9 @@ Le compose fournit tout ce qu'il faut, mais les scripts `src/streaming/*.py` con
    (une colonne d'horodatage `ingestion_ts` / `_ingestion_ts` est attendue).
 6. **Producteurs** (`producer_opensky.py`, `producer_metar.py`) : aucune modification, ils tournent sous Windows
    et se connectent à `localhost:9092`.
-7. **Grafana** : recréer la source de données PostgreSQL : hôte `postgres:5432`, base `flightdelay`,
+7. **Scoring temps réel** (`spark_ml_stream.py`, `producer_bts_mock.py`, `create_temp_model.py`) : mêmes adaptations ;
+   écarts détaillés dans `docs/handover/contrat_predictions_temps_reel.md`, section 3.
+8. **Grafana** : recréer la source de données PostgreSQL : hôte `postgres:5432`, base `flightdelay`,
    utilisateur `POSTGRES_USER`.
 
 ## 6. Points à valider par l'équipe

@@ -1,0 +1,19 @@
+[theme]
+base = "light"
+primaryColor = "#0A6FD6"
+backgroundColor = "#F5F9FD"
+secondaryBackgroundColor = "#E8F1FB"
+textColor = "#0F2A47"
+font = "sans serif"
+
+[server]
+headless = true
+# depot monte depuis Windows : detection des modifications par scrutation
+fileWatcherType = "poll"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# masque le bouton "Deploy" et le menu developpeur
+toolbarMode = "viewer"

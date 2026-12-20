@@ -13,6 +13,7 @@
 #   batch       spark-batch, superset                      (Samia)
 #   streaming   kafka, kafka-ui, spark-streaming, grafana  (Hajar)
 #   ml          spark-batch, mlflow, airflow               (Wissal)
+#   portal      portal (interface de presentation, lecture seule)
 #
 # Utilisation (depuis la racine du depot, fichier .env a la racine) :
 #   docker compose up -d                       -> profils de COMPOSE_PROFILES (.env)
@@ -250,6 +251,26 @@ services:
         airflow scheduler &
         airflow triggerer &
         exec airflow webserver --port 8080
+    restart: unless-stopped
+
+  # =================== PORTAIL DE PRESENTATION (commun) ===================
+  portal:
+    profiles: ["portal"]
+    build: ./src/portal
+    image: flightdelay/portal:1.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DB: flightdelay
+      PG_USER: ${POSTGRES_USER}
+      PG_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - .:/workspace:ro              # lecture seule : code du portail + rapports (qualite, ML)
+    ports:
+      - "8501:8501"
     restart: unless-stopped
 
 # Les noms reprennent ceux des anciens environnements batch-dev / ml-dev :
