@@ -14,6 +14,9 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")" /opt/java
 ENV JAVA_HOME=/opt/java
+# Resilience reseau : gros telechargements (pyspark ~318 Mo) sur connexion lente
+ENV PIP_DEFAULT_TIMEOUT=300
+ENV PIP_RETRIES=10
 
 # PySpark, delta-spark, boto3
 COPY requirements-batch.txt /tmp/requirements-batch.txt

@@ -10,12 +10,20 @@ from pyspark.sql.types import (
 from pyspark.ml import PipelineModel
 
 # Configuration
-MINIO_ENDPOINT = "http://minio:9000"
-MINIO_ACCESS_KEY = "minioadmin"
-MINIO_SECRET_KEY = "minioadmin123"
-POSTGRES_URL = "jdbc:postgresql://postgres:5432/postgres"
+MINIO_ENDPOINT = os.environ.get("S3_ENDPOINT", "http://minio:9000")
+MINIO_ACCESS_KEY = os.environ["S3_ACCESS_KEY"]
+MINIO_SECRET_KEY = os.environ["S3_SECRET_KEY"]
+POSTGRES_URL = "jdbc:postgresql://{}:{}/{}".format(
+    os.environ.get("PG_HOST", "postgres"),
+    os.environ.get("PG_PORT", "5432"),
+    os.environ.get("PG_DB", "flightdelay"),
+)
+PG_USER = os.environ["PG_USER"]
+PG_PASSWORD = os.environ["PG_PASSWORD"]
+KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092")
+LAKE = "s3a://flightdelay-lake"
 
-MLFLOW_URI = "http://mlflow:5000"
+MLFLOW_URI = os.environ.get("MLFLOW_TRACKING_URI", "http://mlflow:5000")
 MODEL_URI = "models:/flightdelay-arr-delay/Production"
 
 spark = SparkSession.builder \
@@ -27,7 +35,6 @@ spark = SparkSession.builder \
     .config("spark.hadoop.fs.s3a.secret.key", MINIO_SECRET_KEY) \
     .config("spark.hadoop.fs.s3a.path.style.access", "true") \
     .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem") \
-    .config("spark.jars.packages", "io.delta:delta-core_2.12:2.4.0,org.postgresql:postgresql:42.6.0,org.mlflow:mlflow-spark_2.12:2.17.2") \
     .getOrCreate()
 
 spark.sparkContext.setLogLevel("WARN")
@@ -57,7 +64,7 @@ schema = StructType([
 # Lecture Kafka
 df_kafka = spark.readStream \
     .format("kafka") \
-    .option("kafka.bootstrap.servers", "kafka:9092") \
+    .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP) \
     .option("subscribe", "flight-events") \
     .option("startingOffsets", "earliest") \
     .load()
@@ -77,7 +84,8 @@ df = df.withColumn("dep_hour", hhmm_hour(col("crs_dep_time"))) \
 
 # Chargement du modèle MLflow sans passer par Hadoop/DFS
 mlflow.set_tracking_uri(MLFLOW_URI)
-local_model_dir = mlflow.artifacts.download_artifacts(model_uri=MODEL_URI)
+# Après
+local_model_dir = mlflow.artifacts.download_artifacts(artifact_uri=MODEL_URI)
 sparkml_path = os.path.join(local_model_dir, "sparkml")
 model = PipelineModel.load(sparkml_path)
 
@@ -106,7 +114,7 @@ def write_predictions(batch_df, batch_id):
     scored.write.format("delta") \
         .option("mergeSchema", "true") \
         .mode("append") \
-        .save("s3a://gold/predictions_stream")
+        .save(f"{LAKE}/gold/predictions_stream")
 
     # 2) PostgreSQL (uniquement les colonnes attendues, sans les vectors)
     scored_pg = scored.select(*PG_COLS)
@@ -114,8 +122,8 @@ def write_predictions(batch_df, batch_id):
     scored_pg.write.format("jdbc") \
         .option("url", POSTGRES_URL) \
         .option("dbtable", "gold_predictions_stream") \
-        .option("user", "admin") \
-        .option("password", "admin123") \
+        .option("user", PG_USER) \
+        .option("password", PG_PASSWORD) \
         .option("driver", "org.postgresql.Driver") \
         .mode("append") \
         .save()
@@ -124,7 +132,7 @@ def write_predictions(batch_df, batch_id):
 
 query = df.writeStream \
     .foreachBatch(write_predictions) \
-    .option("checkpointLocation", "s3a://gold/checkpoints/predictions_stream_v2") \
+    .option("checkpointLocation", f"{LAKE}/checkpoints/predictions_stream_v2") \
     .start()
 
 print("🚀 ML Streaming lancé !")

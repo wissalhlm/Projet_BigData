@@ -2,11 +2,13 @@ from pyspark.sql import SparkSession
 from pyspark.sql.functions import col, lit, from_json, current_timestamp
 from pyspark.sql.types import StructType, StructField, StringType, DoubleType, BooleanType, LongType
 
+import os
+
 # Configuration
-MINIO_ENDPOINT = "http://minio:9000"
-MINIO_ACCESS_KEY = "minioadmin"
-MINIO_SECRET_KEY = "minioadmin123"
-POSTGRES_URL = "jdbc:postgresql://postgres:5432/postgres"
+MINIO_ENDPOINT = os.environ["S3_ENDPOINT"]
+MINIO_ACCESS_KEY = os.environ["S3_ACCESS_KEY"]
+MINIO_SECRET_KEY = os.environ["S3_SECRET_KEY"]
+POSTGRES_URL = f"jdbc:postgresql://{os.environ['PG_HOST']}:{os.environ['PG_PORT']}/{os.environ['PG_DB']}"
 
 spark = SparkSession.builder \
     .appName("FlightDelay_Full_Pipeline") \
@@ -25,7 +27,7 @@ spark.sparkContext.setLogLevel("WARN")
 print("⏳ Lecture de Kafka (Bronze)...")
 df_kafka = spark.readStream \
     .format("kafka") \
-    .option("kafka.bootstrap.servers", "kafka:9092") \
+    .option("kafka.bootstrap.servers", os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092")) \
     .option("subscribe", "aircraft-states") \
     .option("startingOffsets", "earliest") \
     .load()
@@ -60,15 +62,15 @@ def write_to_gold(df, batch_id):
     df = df.withColumn("ingestion_time", col("ingestion_time").cast("string"))
     
     # Écriture MinIO (Gold)
-    df.write.format("delta").option("mergeSchema", "true").mode("append").save("s3a://gold/flights")
+    df.write.format("delta").option("mergeSchema", "true").mode("append").save("s3a://flightdelay-lake/gold/flights_live")
     
     # Écriture PostgreSQL (Grafana)
     df.write \
         .format("jdbc") \
         .option("url", POSTGRES_URL) \
         .option("dbtable", "gold_flights_live") \
-        .option("user", "admin") \
-        .option("password", "admin123") \
+        .option("user", os.environ["PG_USER"]) \
+        .option("password", os.environ["PG_PASSWORD"]) \
         .option("driver", "org.postgresql.Driver") \
         .mode("append") \
         .save()
@@ -77,7 +79,7 @@ def write_to_gold(df, batch_id):
 print("🚀 Lancement du pipeline complet...")
 query = df_silver.writeStream \
     .foreachBatch(write_to_gold) \
-    .option("checkpointLocation", "s3a://gold/checkpoints/pipeline") \
+    .option("checkpointLocation", "s3a://flightdelay-lake/checkpoints/pipeline") \
     .start()
 
 print("✅ Le pipeline complet est lancé !")
