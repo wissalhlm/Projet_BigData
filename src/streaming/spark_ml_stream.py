@@ -59,6 +59,7 @@ schema = StructType([
     StructField("distance_miles", DoubleType()),
     StructField("distance_group", IntegerType()),
     StructField("crs_elapsed_time_min", DoubleType()),
+    StructField("arr_del15", IntegerType()),
 ])
 
 # Lecture Kafka
@@ -97,7 +98,7 @@ PG_COLS = [
     "flight_id", "flight_date", "year", "carrier_code", "carrier_dot_id",
     "flight_number", "origin", "dest", "dep_time_block", "arr_time_block",
     "crs_dep_time", "crs_arr_time", "month", "day_of_month", "day_of_week",
-    "distance_miles", "distance_group", "crs_elapsed_time_min",
+    "distance_miles", "distance_group", "crs_elapsed_time_min", "arr_del15",
     "dep_hour", "arr_hour", "prediction", "prob_1", "source", "predicted_at"
 ]
 

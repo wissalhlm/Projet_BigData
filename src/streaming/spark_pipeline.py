@@ -8,6 +8,7 @@ import os
 MINIO_ENDPOINT = os.environ["S3_ENDPOINT"]
 MINIO_ACCESS_KEY = os.environ["S3_ACCESS_KEY"]
 MINIO_SECRET_KEY = os.environ["S3_SECRET_KEY"]
+LAKE = "s3a://flightdelay-lake"
 POSTGRES_URL = f"jdbc:postgresql://{os.environ['PG_HOST']}:{os.environ['PG_PORT']}/{os.environ['PG_DB']}"
 
 spark = SparkSession.builder \
@@ -61,8 +62,11 @@ def write_to_gold(df, batch_id):
     # Cast pour éviter les conflits
     df = df.withColumn("ingestion_time", col("ingestion_time").cast("string"))
     
+    # Écriture MinIO (Silver : alimente la reconciliation Gold de spark_gold.py)
+    df.write.format("delta").option("mergeSchema", "true").mode("append").save(f"{LAKE}/silver/aircraft_states")
+
     # Écriture MinIO (Gold)
-    df.write.format("delta").option("mergeSchema", "true").mode("append").save("s3a://flightdelay-lake/gold/flights_live")
+    df.write.format("delta").option("mergeSchema", "true").mode("append").save(f"{LAKE}/gold/flights_live")
     
     # Écriture PostgreSQL (Grafana)
     df.write \
@@ -79,7 +83,7 @@ def write_to_gold(df, batch_id):
 print("🚀 Lancement du pipeline complet...")
 query = df_silver.writeStream \
     .foreachBatch(write_to_gold) \
-    .option("checkpointLocation", "s3a://flightdelay-lake/checkpoints/pipeline") \
+    .option("checkpointLocation", f"{LAKE}/checkpoints/pipeline") \
     .start()
 
 print("✅ Le pipeline complet est lancé !")

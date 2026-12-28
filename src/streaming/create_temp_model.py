@@ -1,3 +1,5 @@
+import os
+
 import mlflow
 import mlflow.spark
 from mlflow.tracking import MlflowClient
@@ -9,12 +11,11 @@ from pyspark.ml import Pipeline
 from pyspark.ml.feature import StringIndexer, VectorAssembler
 from pyspark.ml.classification import LogisticRegression
 
-MLFLOW_URI = "http://mlflow:5000"
+MLFLOW_URI = os.environ.get("MLFLOW_TRACKING_URI", "http://mlflow:5000")
 MODEL_NAME = "flightdelay-arr-delay"
 
 spark = SparkSession.builder \
     .appName("CreateTempModel") \
-    .config("spark.jars.packages", "org.mlflow:mlflow-spark_2.12:2.17.2") \
     .getOrCreate()
 
 spark.sparkContext.setLogLevel("WARN")

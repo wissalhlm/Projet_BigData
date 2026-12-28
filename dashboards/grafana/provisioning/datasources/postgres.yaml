@@ -1,0 +1,21 @@
+# Datasource PostgreSQL provisionnee automatiquement au demarrage de Grafana.
+# Les variables ${...} sont expandues depuis l'environnement du conteneur
+# (voir le service "grafana" dans docker-compose.yml).
+apiVersion: 1
+
+datasources:
+  - name: flightdelay-postgres
+    uid: flightdelay-postgres
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    database: flightdelay
+    user: ${POSTGRES_USER}
+    secureJsonData:
+      password: ${POSTGRES_PASSWORD}
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+    isDefault: true
+    editable: true
