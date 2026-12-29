@@ -101,7 +101,7 @@ with left:
                   GROUP BY carrier_code HAVING SUM(flights) >= 1000 ORDER BY delay_rate DESC""", P)
     c["delay_rate"] = c["delay_rate"].astype(float)
     ch = alt.Chart(c).mark_bar(cornerRadiusEnd=4, color=SKY).encode(
-        y=alt.Y("carrier_code:N", sort="-x", title=None),
+        y=alt.Y("carrier_code:N", sort="-x", title=None, axis=alt.Axis(labelOverlap=False)),
         x=alt.X("delay_rate:Q", title="Taux de retard", axis=alt.Axis(format="%")),
         tooltip=[alt.Tooltip("carrier_code:N", title="Compagnie"), alt.Tooltip("flights:Q", title="Vols", format=","),
                  alt.Tooltip("delay_rate:Q", title="Taux de retard", format=".1%")])
@@ -111,17 +111,19 @@ with right:
     dim, title = (("dest", "Top 10 des destinations les plus en retard") if origin
                   else ("origin", "Top 10 des aéroports de départ les plus en retard"))
     st.subheader(title)
+    min_flights = 1000 if origin else 10000   # meme seuil que Superset pour le top des aeroports de depart
     a = query(f"""SELECT {dim} AS airport, SUM(flights) AS flights, {RATE} AS delay_rate
                   FROM gold_flight_performance_cube WHERE {W}
-                  GROUP BY {dim} HAVING SUM(flights) >= 1000 ORDER BY delay_rate DESC LIMIT 10""", P)
+                  GROUP BY {dim} HAVING SUM(flights) >= {min_flights} ORDER BY delay_rate DESC LIMIT 10""", P)
     a["delay_rate"] = a["delay_rate"].astype(float)
     ch = alt.Chart(a).mark_bar(cornerRadiusEnd=4, color=ORANGE).encode(
-        y=alt.Y("airport:N", sort="-x", title=None),
+        y=alt.Y("airport:N", sort="-x", title=None, axis=alt.Axis(labelOverlap=False)),
         x=alt.X("delay_rate:Q", title="Taux de retard", axis=alt.Axis(format="%")),
         tooltip=[alt.Tooltip("airport:N", title="Aéroport"), alt.Tooltip("flights:Q", title="Vols", format=","),
                  alt.Tooltip("delay_rate:Q", title="Taux de retard", format=".1%")])
     st.altair_chart(style_chart(ch, 260), width="stretch")
-    st.caption("Aéroports avec au moins 1 000 vols dans la sélection.")
+    st.caption(f"Aéroports avec au moins {fr_int(min_flights)} vols dans la sélection"
+               + (" (même règle que Superset)." if not origin else "."))
 
 # ---------------- causes & heatmap ----------------
 left, right = st.columns(2)

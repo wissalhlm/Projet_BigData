@@ -234,7 +234,7 @@ services:
       AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?definir AIRFLOW_ADMIN_PASSWORD dans .env}
       AIRFLOW_ADMIN_EMAIL: admin@flightdelay.local
       SPARK_CONTAINER: spark-batch
-      STREAM_GOLD_TABLE: ${STREAM_GOLD_TABLE:-s3a://flightdelay-lake/gold/flights_stream}
+      STREAM_GOLD_TABLE: ${STREAM_GOLD_TABLE:-s3a://flightdelay-lake/gold/flights_live}
     volumes:
       - ./orchestration/dags:/opt/airflow/dags:ro
       - /var/run/docker.sock:/var/run/docker.sock   # 'docker exec' vers spark-batch (dev uniquement)

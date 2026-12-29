@@ -19,7 +19,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-TS_CANDIDATES = ["_ingestion_ts", "ingestion_ts", "_silver_ts", "processed_ts", "_gold_ts"]
+TS_CANDIDATES = ["_ingestion_ts", "ingestion_ts", "ingestion_time", "_silver_ts", "processed_ts", "_gold_ts"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -42,8 +42,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[ECART] aucune colonne d'horodatage dans {args.table} : {sorted(cols)}")
             return 2
 
-        last = (df.select(F.max(ts_col).alias("last_ts"), F.count("*").alias("n"))
+        # cast : le pipeline streaming stocke ingestion_time en texte
+        last = (df.select(F.max(F.col(ts_col).cast("timestamp")).alias("last_ts"), F.count("*").alias("n"))
                 .first())
+        if last["last_ts"] is None:
+            print(f"[ECART] {args.table} : aucune ligne horodatee")
+            return 2
         age_min = (datetime.now(timezone.utc) - last["last_ts"].replace(tzinfo=timezone.utc)
                    ).total_seconds() / 60
         status = "OK" if age_min <= args.max_age_minutes else "PERIME"

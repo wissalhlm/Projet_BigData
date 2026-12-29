@@ -49,7 +49,7 @@ schema = StructType([
     StructField("obsTime", StringType()),
     StructField("temp", DoubleType()),
     StructField("dewp", DoubleType()),
-    StructField("wdir", DoubleType()),
+    StructField("wdir", StringType()),   # texte : l'API renvoie "VRB" quand le vent est variable
     StructField("wspd", DoubleType()),
     StructField("visib", StringType()),
     StructField("altim", DoubleType()),

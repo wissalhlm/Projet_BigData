@@ -92,7 +92,7 @@ with a:
     card("Espace décideur", items=[
         "Analyse historique : retards par période, compagnie, aéroport et cause",
         "Prédiction : risque de retard des vols",
-        "Temps réel : trafic aérien et suivi du flux"], badge="Pour les compagnies et aéroports")
+        "Temps réel : départs avec prédiction, trafic aérien et météo"], badge="Pour les compagnies et aéroports")
 with b:
     card("Coulisses du projet", items=[
         "Architecture, pipeline de données et qualité",

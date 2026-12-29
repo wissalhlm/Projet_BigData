@@ -46,7 +46,7 @@ STEPS = [
     ("Landing", "#F28C28", f"{n_files} ZIP", "copie originale dans MinIO, empreinte SHA-256 vérifiée"),
     ("Bronze", "#B0703C", fr_int(bronze), "lignes brutes, colonnes d'origine + traçabilité"),
     ("Silver", "#0A6FD6", fr_int(silver), f"lignes nettoyées et contrôlées · {fr_int(quarantine)} en quarantaine"),
-    ("Gold", "#12A37A", f"{len(GOLD_TABLES)} tables", "cube analytique Spark SQL (Delta Lake)"),
+    ("Gold", "#12A37A", f"{len(GOLD_TABLES)} tables", "cube analytique Spark SQL (Delta Lake), + features et prédictions ML"),
     ("PostgreSQL", "#7A5AF8", fr_int(sum(gold_rows.values())), "lignes exportées pour Superset et le portail"),
 ]
 html_steps = ""
@@ -90,8 +90,9 @@ with a:
          "Rien n'est perdu : on peut toujours retraiter.", "Traçabilité", "info")
 with b:
     card("Silver", "52 colonnes typées et renommées, identifiant unique flight_id, immatriculation pseudonymisée, "
-         "16 règles de validation. Les lignes invalides vont en quarantaine.", "Qualité", "ok")
+         "16 règles de validation à la transformation, puis 49 contrôles critiques Great Expectations. "
+         "Les lignes invalides vont en quarantaine.", "Qualité", "ok")
 with c:
     card("Gold", "Indicateurs additifs (vols, retards, annulations, minutes par cause) prêts pour l'analyse, "
-         "le machine learning et les dashboards.", "Décision", "warn")
+         "les dashboards et le machine learning (features et prédictions des 6,9 M vols 2025).", "Décision", "warn")
 st.caption("Sources : inventaire BTS (docs/data/inventory), rapport qualité (docs/quality) et PostgreSQL.")

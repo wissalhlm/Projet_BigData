@@ -65,7 +65,7 @@ with left:
                  GROUP BY carrier_code HAVING COUNT(*) >= 1000 ORDER BY risk DESC""")
     c["risk"] = c["risk"].astype(float)
     ch = alt.Chart(c).mark_bar(cornerRadiusEnd=4, color=SKY).encode(
-        y=alt.Y("carrier_code:N", sort="-x", title=None),
+        y=alt.Y("carrier_code:N", sort="-x", title=None, axis=alt.Axis(labelOverlap=False)),
         x=alt.X("risk:Q", title="Probabilité moyenne de retard", axis=alt.Axis(format="%")),
         tooltip=[alt.Tooltip("carrier_code:N", title="Compagnie"), alt.Tooltip("flights:Q", title="Vols", format=","),
                  alt.Tooltip("risk:Q", title="Risque moyen", format=".1%")])

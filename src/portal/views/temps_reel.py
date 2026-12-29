@@ -222,8 +222,9 @@ elif MODE == "flux":
                    "· actualisation toutes les 5 s")
         show_board(load_board_flux(), "board_flux", refresh_flux)
     board_flux()
-    st.caption("Le producteur actuel (src/streaming/producer_bts_mock.py) envoie des vols de test : le rejeu des "
-               "vols BTS 2025 réels reste à brancher. Le résultat réel s'affichera quand le flux le fournira.")
+    st.caption("Vols BTS 2025 réels rejoués dans l'ordre de leur horaire prévu (src/streaming/producer_bts_replay.py), "
+               "puis notés en continu par le modèle MLflow en Production. Le résultat réel est le vrai statut "
+               "du vol (arr_del15), affiché pour comparer prédiction et réalité.")
 
 else:  # ---------- mode demo : horloge simulee pilotee par l'utilisateur ----------
     bounds = query("SELECT MIN(flight_date) AS d0, MAX(flight_date) AS d1 FROM gold_predictions").iloc[0]
@@ -319,6 +320,71 @@ else:
     opensky()
     st.caption("OpenSky donne la position des avions, mais ni le trajet ni l'horaire prévu : ces vols servent au "
                "suivi du trafic, pas à la prédiction (fiche, section 3).")
+
+# ---------------- meteo reelle METAR (contexte) ----------------
+STATIONS = {"GMMN": "Casablanca", "GMME": "Rabat", "GMMX": "Marrakech"}
+WX = {"TS": "orage", "RA": "pluie", "DZ": "bruine", "SN": "neige", "FG": "brouillard", "BR": "brume",
+      "HZ": "brume sèche", "DU": "poussière", "SA": "sable", "SH": "averses"}
+
+
+def metar_conditions(wx, raw) -> str:
+    """Traduit le code meteo METAR (wxString) en francais ; CAVOK = ciel degage."""
+    wx = str(wx or "").strip()
+    if wx and wx.lower() != "none":
+        found = [label for code, label in WX.items() if code in wx]
+        if found:
+            return ", ".join(dict.fromkeys(found)).capitalize()
+    return "Ciel dégagé" if "CAVOK" in str(raw or "") else "Pas de phénomène signalé"
+
+
+def metar_wind(wdir, wspd) -> str:
+    try:
+        kmh = round(float(wspd) * 1.852)
+    except (TypeError, ValueError):
+        return "–"
+    try:
+        return f"{kmh} km/h · {int(float(wdir))}°"
+    except (TypeError, ValueError):
+        return f"{kmh} km/h · variable"
+
+
+def metar_visibility(visib) -> str:
+    v = str(visib or "").strip()
+    if v.endswith("+"):
+        return "10 km ou plus"
+    try:
+        return f"{float(v) * 1.609:.1f} km".replace(".", ",")
+    except ValueError:
+        return "–"
+
+
+space()
+st.subheader("Météo réelle des aéroports (METAR)")
+if not table_exists("gold_weather_live"):
+    card("En attente du flux METAR",
+         "La table gold_weather_live n'existe pas encore. Elle est alimentée par producer_metar.py puis "
+         "spark_metar.py (Aviation Weather Center).", "Données à fournir", "warn")
+else:
+    @st.fragment(run_every="60s")
+    def metar() -> None:
+        df = query_live("""SELECT DISTINCT ON ("icaoId") "icaoId" AS station, temp, wdir, wspd, visib,
+                                  "wxString" AS wx, "rawOb" AS raw, ingestion_time
+                           FROM gold_weather_live ORDER BY "icaoId", ingestion_time DESC""")
+        if df.empty:
+            st.info("Aucune observation reçue pour l'instant.")
+            return
+        cols = st.columns(len(df))
+        for col, (_, r) in zip(cols, df.iterrows()):
+            with col:
+                name = STATIONS.get(r["station"], r["station"])
+                temp = "–" if pd.isna(r["temp"]) else f"{float(r['temp']):.0f} °C"
+                kpi(f"{name} · {r['station']}", temp, metar_conditions(r["wx"], r["raw"]))
+                st.caption(f"Vent {metar_wind(r['wdir'], r['wspd'])} · visibilité {metar_visibility(r['visib'])}")
+        last = str(df["ingestion_time"].max() or "")[:19]
+        st.caption(f"Dernière observation reçue : {last}")
+    metar()
+    st.caption("Observations réelles de l'Aviation Weather Center, mises à jour toutes les 5 minutes. "
+               "La météo sert ici de contexte : l'intégrer au modèle est une perspective du projet.")
 
 space()
 st.link_button("Ouvrir Grafana (monitoring détaillé du flux)", "http://localhost:3000", icon=":material/open_in_new:")

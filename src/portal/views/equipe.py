@@ -12,11 +12,13 @@ MEMBERS = [
         "Téléchargement et exploration des données BTS", "Stockage des fichiers dans MinIO",
         "Pipeline Spark batch : Bronze et Silver", "Great Expectations",
         "Cube analytique avec Spark SQL", "Dashboard Superset « Performance des vols »",
-        "Documentation des données et catalogue"], "batch"),
+        "Documentation des données et catalogue",
+        "Intégration des branches et portail Streamlit"], "batch"),
     ("Hajar Nabaoui", "Streaming & Infrastructure", [
         "Docker Compose et environnement commun", "Configuration Kafka et topics",
         "Producteurs OpenSky, METAR et rejeu BTS", "Spark Structured Streaming : Bronze / Silver du flux",
-        "Réconciliation batch / streaming dans Gold", "Dashboard Grafana et monitoring"], "stream"),
+        "Réconciliation batch / streaming dans Gold", "Scoring temps réel du flux et consumer METAR",
+        "Dashboard Grafana et monitoring"], "stream"),
     ("Wissal Halimi", "Machine Learning & Orchestration", [
         "Cible et features (avec Membre 1)", "Entraînement et comparaison des modèles Spark MLlib",
         "Évaluation et suivi des expériences avec MLflow", "DAG Airflow : batch et entraînement",

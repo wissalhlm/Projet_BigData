@@ -9,7 +9,7 @@ le DAG reste lisible et chaque etape a son code retour.
 
 Chainage :
   download_bts -> upload_landing -> run_batch -> integration_tests
-  -> ml_features -> ml_train_register -> ml_predict -> check_stream
+  -> ml_features -> ml_train_register -> ml_predict -> reconcile_stream -> check_stream
 
 Periode : par defaut le mois il y a ~2 mois (delai de publication BTS),
 dans l'annee/le mois du data_interval. Surcharge possible au declenchement :
@@ -57,7 +57,7 @@ with DAG(
         "month": Param(None, description="mois cible (defaut : il y a 2 mois)"),
         "sample_fraction": Param(0.05, type="number",
                                  description="fraction du train pour l'entrainement ML"),
-        "stream_table": Param("s3a://flightdelay-lake/gold/flights_stream",
+        "stream_table": Param("s3a://flightdelay-lake/gold/flights_live",
                               type="string",
                               description="table Delta Gold du flux (a aligner avec M2)"),
         "stream_max_age": Param(120, type="integer",
@@ -68,22 +68,26 @@ with DAG(
 
     t_download = BashOperator(
         task_id="download_bts",
+        owner="samia",          # partie batch (Membre 1)
         bash_command=f"{EXEC} python scripts/bts/download_bts.py --years {Y} --months {M}",
     )
 
     t_upload = BashOperator(
         task_id="upload_landing",
+        owner="samia",          # partie batch (Membre 1)
         bash_command=(f"{EXEC} python -m src.batch.ingestion.upload_bts_landing "
                       f"--years {Y} --months {M}"),
     )
 
     t_batch = BashOperator(
         task_id="run_batch",
+        owner="samia",          # partie batch (Membre 1)
         bash_command=f"{EXEC} python -m src.batch.run_batch --years {Y} --months {M}",
     )
 
     t_tests = BashOperator(
         task_id="integration_tests",
+        owner="samia",          # partie batch (Membre 1)
         bash_command=f"{EXEC} python -m pytest -m integration -q",
     )
 
@@ -103,6 +107,11 @@ with DAG(
         bash_command=f"{EXEC} python -m src.ml.run_ml --steps predict --predict-year {Y}",
     )
 
+    t_reconcile = BashOperator(
+        task_id="reconcile_stream",
+        bash_command=f"{EXEC} python -m src.streaming.reconcile_flights",
+    )
+
     t_check_stream = BashOperator(
         task_id="check_stream",
         bash_command=(f"{EXEC} python scripts/checks/check_stream.py "
@@ -112,4 +121,4 @@ with DAG(
     )
 
     (t_download >> t_upload >> t_batch >> t_tests
-     >> t_features >> t_train_register >> t_predict >> t_check_stream)
+     >> t_features >> t_train_register >> t_predict >> t_reconcile >> t_check_stream)

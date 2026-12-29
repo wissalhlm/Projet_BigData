@@ -48,8 +48,9 @@ with b:
     card("Chemin streaming (temps réel)", items=[
         "Producteurs OpenSky et METAR, rejeu des vols BTS → Kafka",
         "Spark Structured Streaming : Bronze → Silver → Gold du flux",
-        "Export vers PostgreSQL, monitoring Grafana",
-        "Réconciliation batch / streaming dans Gold"], badge="Streaming", badge_kind="stream")
+        "Scoring en continu des vols rejoués par le modèle MLflow en Production",
+        "Export vers PostgreSQL, monitoring Grafana et page Temps réel du portail",
+        "Réconciliation batch / streaming dans Gold (MERGE Delta)"], badge="Streaming", badge_kind="stream")
 
 # ---------------- fiche par composant ----------------
 COMPONENTS = {
@@ -61,7 +62,7 @@ COMPONENTS = {
               "3.5.8 (PySpark)", "Commun", "http://localhost:4040"),
     "Great Expectations": ("Contrôles qualité de la table Silver : 49 attentes critiques, 8 de surveillance.",
                            "1.25.0", "Samia (M1)", None),
-    "Kafka": ("Bus de messages du temps réel (mode KRaft) : topics aircraft-states et weather-metar.",
+    "Kafka": ("Bus de messages du temps réel (mode KRaft) : topics aircraft-states (OpenSky), weather-metar (météo) et flight-events (rejeu des vols BTS).",
               "3.7.0", "Hajar (M2)", "http://localhost:8080"),
     "PostgreSQL": ("Base de restitution : tables Gold du batch, du flux et des prédictions.",
                    "16.6", "Commun", None),
@@ -72,7 +73,7 @@ COMPONENTS = {
                 "Wissal (M3)", "http://localhost:8090"),
     "MLflow": ("Suivi des expériences et registre des modèles.", "2.19.0", "Wissal (M3)", "http://localhost:5000"),
     "Docker Compose": ("Environnement commun : un seul MinIO, un seul PostgreSQL, profils batch / streaming / ml / "
-                       "portal.", "Compose unifié", "Hajar (M2)", None),
+                       "portal.", "Compose unifié", "Commun", None),
 }
 space()
 st.subheader("Détail d'un composant")

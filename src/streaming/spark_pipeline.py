@@ -1,5 +1,5 @@
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import col, lit, from_json, current_timestamp
+from pyspark.sql.functions import col, lit, from_json, current_timestamp, trim
 from pyspark.sql.types import StructType, StructField, StringType, DoubleType, BooleanType, LongType
 
 import os
@@ -47,29 +47,40 @@ df_parsed = df_kafka.select(
     current_timestamp().alias("ingestion_time")
 ).select("data.*", "ingestion_time")
 
-# 2. NETTOYAGE (SILVER)
-print("🧹 Nettoyage (Silver)...")
-df_silver = df_parsed.filter(
-    col("callsign").isNotNull() & 
-    (col("callsign") != "") & 
-    col("latitude").isNotNull() & 
-    col("longitude").isNotNull()
-)
+# 2. NETTOYAGE (SILVER) : regles appliquees dans chaque micro-batch (voir write_to_gold)
+#    - position valide : indicatif, latitude et longitude renseignes
+#    - gouvernance (fiche, section 5) : seuls les vols COMMERCIAUX sont conserves.
+#      Indicatif OACI de compagnie = 3 lettres + numero de vol (UAL1384, DLH8KC, RYR12AB) ;
+#      les immatriculations d'avions prives (N1156T, FGXYZ...) sont ecartees.
+VALID = (col("callsign").isNotNull() & (trim(col("callsign")) != "")
+         & col("latitude").isNotNull() & col("longitude").isNotNull())
+COMMERCIAL = trim(col("callsign")).rlike("^[A-Z]{3}[0-9][0-9A-Z]{0,3}$")
 
 # 3. ÉCRITURE ET EXPORT (GOLD + POSTGRES)
 def write_to_gold(df, batch_id):
     print(f"🔄 Traitement batch {batch_id}...")
     # Cast pour éviter les conflits
-    df = df.withColumn("ingestion_time", col("ingestion_time").cast("string"))
-    
+    df = df.withColumn("ingestion_time", col("ingestion_time").cast("string")).cache()
+    received = df.count()
+
+    # Bronze : copie brute de TOUS les messages recus, avec horodatage et source
+    # (supprimee apres 30 jours par retention_opensky.py, fiche section 5)
+    df.withColumn("source", lit("opensky")).write.format("delta").option("mergeSchema", "true") \
+        .mode("append").save(f"{LAKE}/bronze/aircraft_states")
+
+    valid = df.filter(VALID)
+    n_valid = valid.count()
+    kept_df = valid.filter(COMMERCIAL)
+    kept = kept_df.count()
+
     # Écriture MinIO (Silver : alimente la reconciliation Gold de spark_gold.py)
-    df.write.format("delta").option("mergeSchema", "true").mode("append").save(f"{LAKE}/silver/aircraft_states")
+    kept_df.write.format("delta").option("mergeSchema", "true").mode("append").save(f"{LAKE}/silver/aircraft_states")
 
     # Écriture MinIO (Gold)
-    df.write.format("delta").option("mergeSchema", "true").mode("append").save(f"{LAKE}/gold/flights_live")
-    
+    kept_df.write.format("delta").option("mergeSchema", "true").mode("append").save(f"{LAKE}/gold/flights_live")
+
     # Écriture PostgreSQL (Grafana)
-    df.write \
+    kept_df.write \
         .format("jdbc") \
         .option("url", POSTGRES_URL) \
         .option("dbtable", "gold_flights_live") \
@@ -78,10 +89,27 @@ def write_to_gold(df, batch_id):
         .option("driver", "org.postgresql.Driver") \
         .mode("append") \
         .save()
-    print(f"✅ Batch {batch_id} exporté dans MinIO et PostgreSQL.")
+
+    # Qualite du flux (Grafana : messages recus, rejets) : une ligne par micro-batch
+    stats = spark.createDataFrame(
+        [(int(batch_id), received, received - n_valid, n_valid - kept, kept)],
+        "batch_id long, received long, rejected_invalid long, rejected_non_commercial long, kept long",
+    ).withColumn("processed_at", current_timestamp())
+    stats.write \
+        .format("jdbc") \
+        .option("url", POSTGRES_URL) \
+        .option("dbtable", "gold_stream_quality") \
+        .option("user", os.environ["PG_USER"]) \
+        .option("password", os.environ["PG_PASSWORD"]) \
+        .option("driver", "org.postgresql.Driver") \
+        .mode("append") \
+        .save()
+    df.unpersist()
+    print(f"✅ Batch {batch_id} : {received} recus, {received - n_valid} invalides, "
+          f"{n_valid - kept} non commerciaux, {kept} conserves (MinIO + PostgreSQL).")
 
 print("🚀 Lancement du pipeline complet...")
-query = df_silver.writeStream \
+query = df_parsed.writeStream \
     .foreachBatch(write_to_gold) \
     .option("checkpointLocation", f"{LAKE}/checkpoints/pipeline") \
     .start()

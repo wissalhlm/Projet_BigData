@@ -17,24 +17,28 @@ REQUIREMENTS = [
      "BTS ne contient que des données opérationnelles de vols.", "Toutes"),
     ("Traçabilité", "Partiel",
      "Batch : empreinte SHA-256 de chaque ZIP, colonnes _ingestion_ts, _source_file, _source_sha256 en Bronze, "
-     "historique Delta, lignage dans le catalogue. Streaming : horodatage d'ingestion seulement.",
-     "Samia (batch) · Hajar (flux)"),
+     "historique Delta, lignage dans le catalogue. Streaming : Bronze du flux avec horodatage d'ingestion et "
+     "source (pas d'empreinte par message). ML : chaque entraînement est tracé dans MLflow (paramètres, "
+     "métriques, graine) et le modèle en Production est versionné.",
+     "Samia (batch) · Hajar (flux) · Wissal (ML)"),
     ("Contrôle d'accès", "Partiel",
      "Secrets dans des fichiers .env non versionnés, portail en lecture seule. Reste à faire : rôles PostgreSQL "
      "distincts (lecture seule pour Superset, Grafana, portail) et rôles Superset.", "Commun"),
-    ("Conservation", "À faire",
-     "Suppression des données brutes OpenSky après 30 jours à implémenter ; durée de conservation du batch "
-     "à documenter.", "Hajar · Commun"),
+    ("Conservation", "Conforme",
+     "OpenSky : positions supprimées après 30 jours chaque nuit (DAG opensky_retention, puis VACUUM Delta). "
+     "BTS : données publiques sans donnée personnelle, conservées pour l'historique.", "Hajar · Commun"),
     ("Documentation et catalogue léger", "Conforme",
      "Catalogue des tables, schéma Silver, inventaire des fichiers BTS, rapports qualité.", "Samia"),
     ("Minimisation des colonnes", "Conforme", "La table Silver garde 52 colonnes utiles sur 109.", "Samia"),
     ("Pseudonymisation de l'immatriculation", "Partiel",
      "Silver : SHA-256 avec clé secrète PSEUDO_KEY. Bronze, copie brute, garde l'immatriculation en clair "
      "(choix à justifier ou à restreindre).", "Samia"),
-    ("OpenSky : seulement les vols commerciaux", "À faire",
-     "Le flux filtre les avions sans indicatif, pas encore les avions privés.", "Hajar"),
-    ("Identifiants API dans des variables d'environnement", "Partiel",
-     "Batch et ML : conformes. Streaming : identifiants encore écrits dans le code.", "Hajar"),
+    ("OpenSky : seulement les vols commerciaux", "Conforme",
+     "Seuls les indicatifs de compagnie (3 lettres + numéro de vol) sont conservés ; les avions privés sont "
+     "écartés à l'entrée et comptés comme rejets dans Grafana.", "Hajar"),
+    ("Identifiants API dans des variables d'environnement", "Conforme",
+     "Tous les scripts (batch, ML, streaming) lisent leurs identifiants dans le fichier .env ; aucun mot de "
+     "passe dans le code.", "Commun"),
 ]
 
 counts = pd.Series([r[1] for r in REQUIREMENTS]).value_counts()
